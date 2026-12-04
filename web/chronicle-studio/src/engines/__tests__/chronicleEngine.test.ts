@@ -1,0 +1,158 @@
+import { describe, expect, it } from "vitest";
+import {
+  ChronicleRuntime,
+  GENESIS_HASH,
+  SAGA_STEPS,
+  sha256Hex,
+  simulateHybridCacheStampede,
+  verifyHashChain,
+} from "../chronicleEngine";
+import { ChroniclePostgresBridge, PRESET_QUERIES } from "../pgliteEngine";
+
+describe("Chronicle Durable Execution & Saga Engine", () => {
+  it("computes standard RFC-compliant SHA-256 hashes", () => {
+    expect(sha256Hex("")).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    expect(sha256Hex("chronicle")).toHaveLength(64);
+  });
+
+  it("executes 6-step settlement happy path with atomic outbox and intact hash chain", () => {
+    const rt = new ChronicleRuntime();
+    const res = rt.executeOrReplay({
+      workflowId: "WF-HAPPY-1",
+      accountId: "ACC-CONCUNG-01",
+      merchantId: "M-700",
+      amountCents: 500_000,
+    });
+
+    expect(res.finalStatus).toBe("COMPLETED");
+    expect(res.stepsExecutedLive).toBe(SAGA_STEPS.length);
+    expect(res.stepsReplayedFromLog).toBe(0);
+    expect(res.sideEffectCount).toBe(6);
+    expect(res.hashChainValid).toBe(true);
+    expect(res.account.balanceCents).toBe(24_500_000);
+    expect(res.account.reservedCents).toBe(0);
+    expect(res.outbox).toHaveLength(1);
+    expect(res.outbox[0].state).toBe("PENDING");
+    expect(res.events[0].prevHash).toBe(GENESIS_HASH);
+  });
+
+  it("recovers from mid-flight worker SIGKILL at steps 2..6 with zero double-debits", () => {
+    for (const crashStep of [2, 3, 4, 5, 6]) {
+      const rt = new ChronicleRuntime();
+      const wfId = `WF-CRASH-${crashStep}`;
+      const crashed = rt.executeOrReplay({
+        workflowId: wfId,
+        accountId: "ACC-CONCUNG-01",
+        merchantId: "M-700",
+        amountCents: 400_000,
+        crashAtStep: crashStep,
+      });
+      expect(crashed.finalStatus).toBe("CRASHED");
+      expect(crashed.stepsExecutedLive).toBe(crashStep - 1);
+
+      const recovered = rt.executeOrReplay({
+        workflowId: wfId,
+        accountId: "ACC-CONCUNG-01",
+        merchantId: "M-700",
+        amountCents: 400_000,
+      });
+      expect(recovered.finalStatus).toBe("COMPLETED");
+      expect(recovered.stepsReplayedFromLog).toBe(crashStep - 1);
+      expect(recovered.stepsExecutedLive).toBe(6 - (crashStep - 1));
+      expect(recovered.sideEffectCount).toBe(6);
+      expect(recovered.account.balanceCents).toBe(24_600_000);
+      expect(recovered.account.reservedCents).toBe(0);
+      expect(recovered.hashChainValid).toBe(true);
+    }
+  });
+
+  it("unwinds LIFO compensations on poison fault and restores exact account balance", () => {
+    const rt = new ChronicleRuntime();
+    const res = rt.executeOrReplay({
+      workflowId: "WF-POISON-5",
+      accountId: "ACC-CONCUNG-01",
+      merchantId: "M-700",
+      amountCents: 800_000,
+      poisonFaultAtStep: 5,
+    });
+
+    expect(res.finalStatus).toBe("COMPENSATED");
+    expect(res.compensationsExecuted).toBe(3);
+    expect(res.account.balanceCents).toBe(25_000_000);
+    expect(res.account.reservedCents).toBe(0);
+    const compNames = res.events
+      .filter((e) => e.eventType === "CompensationCompleted")
+      .map((e) => e.stepName);
+    expect(compNames).toEqual(["ReleaseInventory", "RefundLedger", "ReleaseFunds"]);
+    expect(res.outbox.some((m) => m.topic === "settlement.compensated")).toBe(true);
+  });
+
+  it("detects event payload tampering immediately via SHA-256 hash chain", () => {
+    const rt = new ChronicleRuntime();
+    rt.executeOrReplay({
+      workflowId: "WF-TAMPER",
+      accountId: "ACC-CONCUNG-01",
+      merchantId: "M-700",
+      amountCents: 100_000,
+    });
+    expect(verifyHashChain(rt.getAllEvents()).valid).toBe(true);
+
+    rt.tamperEventPayload(3, '{"amountCents":999999999}');
+    const audit = verifyHashChain(rt.getAllEvents());
+    expect(audit.valid).toBe(false);
+    expect(audit.brokenAtSeqId).toBe(3);
+  });
+
+  it("dispatches pending outbox messages and quarantines poison deliveries to DLQ after 3 failures", () => {
+    const rt = new ChronicleRuntime();
+    rt.executeOrReplay({
+      workflowId: "WF-DLQ",
+      accountId: "ACC-CONCUNG-01",
+      merchantId: "M-700",
+      amountCents: 50_000,
+    });
+    expect(rt.dispatchPendingOutbox(true)).toBe(0);
+    expect(rt.dispatchPendingOutbox(true)).toBe(0);
+    expect(rt.dispatchPendingOutbox(true)).toBe(0);
+    expect(rt.getOutbox()[0].state).toBe("DEAD_LETTERED");
+
+    rt.executeOrReplay({
+      workflowId: "WF-OK-OUTBOX",
+      accountId: "ACC-CONCUNG-01",
+      merchantId: "M-700",
+      amountCents: 50_000,
+    });
+    expect(rt.dispatchPendingOutbox(false)).toBe(1);
+    expect(rt.getOutbox().find((m) => m.aggregateId === "WF-OK-OUTBOX")?.state).toBe("DISPATCHED");
+  });
+
+  it("computes .NET 10 HybridCache stampede coalescing metrics accurately", () => {
+    const m = simulateHybridCacheStampede(500, 30);
+    expect(m.naiveDbHits).toBe(500);
+    expect(m.hybridDbHits).toBe(1);
+    expect(m.coalescedRequests).toBe(499);
+    expect(m.hybridP99Ms).toBeLessThan(m.naiveP99Ms);
+    expect(m.hybridAllocKb).toBeLessThan(m.naiveAllocKb);
+  });
+
+  it("executes ChroniclePostgresBridge sync and preset SQL queries cleanly", async () => {
+    const rt = new ChronicleRuntime();
+    rt.executeOrReplay({
+      workflowId: "WF-SQL-1",
+      accountId: "ACC-CONCUNG-01",
+      merchantId: "M-700",
+      amountCents: 120_000,
+    });
+    const pg = new ChroniclePostgresBridge();
+    await pg.init();
+    await pg.syncState(rt.getAccounts(), rt.getAllEvents(), rt.getOutbox());
+
+    const resEvents = await pg.runQuery(PRESET_QUERIES[0].sql);
+    expect(resEvents.error).toBeUndefined();
+    expect(resEvents.rowCount).toBeGreaterThan(0);
+
+    const resLedger = await pg.runQuery(PRESET_QUERIES[3].sql);
+    expect(resLedger.error).toBeUndefined();
+    expect(resLedger.rowCount).toBe(2);
+  });
+});
