@@ -3,12 +3,16 @@ services:
     build:
       context: ./services/chronicle-kernel-dotnet
       dockerfile: Dockerfile
+    image: chronicle-durable-kernel:3.0.0
     ports:
       - "5090:5090"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:5090
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:5090/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3
+      start_period: 5s
+    restart: unless-stopped

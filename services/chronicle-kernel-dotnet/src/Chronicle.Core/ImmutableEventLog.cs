@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -184,9 +185,34 @@ public sealed class ImmutableEventLog
         string idempotencyKey,
         string payloadJson,
         string prevHash,
-        long utcTicks)
+        long utcTicks) =>
+        ComputeCanonicalEventHash(
+            seq,
+            workflowId,
+            eventType,
+            stepName,
+            status,
+            idempotencyKey,
+            payloadJson,
+            prevHash,
+            utcTicks.ToString(CultureInfo.InvariantCulture));
+
+    /// <summary>
+    /// Cross-runtime canonical SHA-256 event hash matching the TypeScript Chronicle Studio
+    /// implementation byte-for-byte over UTF-8 canonical fields.
+    /// </summary>
+    public static string ComputeCanonicalEventHash(
+        long seq,
+        string workflowId,
+        string eventType,
+        string stepName,
+        string status,
+        string idempotencyKey,
+        string payloadJson,
+        string prevHash,
+        string timestampToken)
     {
-        var canonical = $"{seq}|{workflowId}|{eventType}|{stepName}|{status}|{idempotencyKey}|{payloadJson}|{prevHash}|{utcTicks}";
+        var canonical = $"{seq}|{workflowId}|{eventType}|{stepName}|{status}|{idempotencyKey}|{payloadJson}|{prevHash}|{timestampToken}";
         Span<byte> digest = stackalloc byte[32];
         SHA256.HashData(Encoding.UTF8.GetBytes(canonical), digest);
         return Convert.ToHexStringLower(digest);

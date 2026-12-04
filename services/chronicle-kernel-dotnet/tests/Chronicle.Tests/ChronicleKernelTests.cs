@@ -253,4 +253,101 @@ public sealed class ChronicleKernelTests
         Assert.Equal(e1.Sha256Hash, e2.Sha256Hash);
         Assert.Single(log.GetAllEvents());
     }
+
+    [Fact]
+    public void CrossRuntimeSha256HashChain_MatchesTypeScriptGoldenVectorsBitForBit()
+    {
+        const string expectedH1 = "53d81c62b6c6c7ae46beb3bea79e14ff06b0bfa14b3e8725cda0fff42461df45";
+        const string expectedH2 = "fc51c98a6e0e255730be1884e9eb6284eb8eb0c79c39f923866773bbe627aaca";
+        const string expectedH3 = "f3ce4d73189c3e979e5033ee1ffb2a9db7e6c0a8d6d6ddbe0bbdfbcbfca56589";
+
+        var h1 = ImmutableEventLog.ComputeCanonicalEventHash(
+            1,
+            "WF-PARITY-01",
+            "WorkflowStarted",
+            "Orchestrator",
+            "RUNNING",
+            "WF-PARITY-01:start:0",
+            "{\"accountId\":\"ACC-CONCUNG-01\",\"amountCents\":450000}",
+            ImmutableEventLog.GenesisHash,
+            "2026-12-04T00:00:00.000Z");
+
+        var h2 = ImmutableEventLog.ComputeCanonicalEventHash(
+            2,
+            "WF-PARITY-01",
+            "ActivityCompleted",
+            "ReserveFunds",
+            "COMMITTED",
+            "WF-PARITY-01:step:ReserveFunds",
+            "{\"step\":1,\"accountId\":\"ACC-CONCUNG-01\",\"amountCents\":450000}",
+            h1,
+            "2026-12-04T00:00:01.000Z");
+
+        var h3 = ImmutableEventLog.ComputeCanonicalEventHash(
+            3,
+            "LEDGER-SHARD-01",
+            "ZombieCommitRejected",
+            "StorageFencingGuard",
+            "STALE_FENCING_TOKEN",
+            "LEDGER-SHARD-01:zombie:worker-ap-southeast-1a:1:1",
+            "{\"submittedToken\":1,\"currentEpoch\":2}",
+            h2,
+            "2026-12-04T00:00:02.000Z");
+
+        Assert.Equal(expectedH1, h1);
+        Assert.Equal(expectedH2, h2);
+        Assert.Equal(expectedH3, h3);
+    }
+
+    [Fact]
+    public void AotSourceGenJsonContext_RoundTripsTimerAndFencingContracts()
+    {
+        var timerReq = new TimerScheduleReplayRequest(
+            WorkflowId: "WF-TIMER-AOT",
+            TimerId: "TMR-01",
+            CronExpression: "*/5 * * * *",
+            MisfirePolicy: MisfirePolicy.CATCH_UP,
+            ScheduledAtUnixSeconds: 1764806400,
+            SleepDurationSeconds: 300,
+            OutageDurationSeconds: 900);
+
+        var timerJson = JsonSerializer.Serialize(timerReq, ChronicleJsonContext.Default.TimerScheduleReplayRequest);
+        Assert.Contains("\"CATCH_UP\"", timerJson, StringComparison.Ordinal);
+        var timerDecoded = JsonSerializer.Deserialize(timerJson, ChronicleJsonContext.Default.TimerScheduleReplayRequest);
+        Assert.NotNull(timerDecoded);
+        Assert.Equal(MisfirePolicy.CATCH_UP, timerDecoded.MisfirePolicy);
+        Assert.Equal("*/5 * * * *", timerDecoded.CronExpression);
+
+        var fenceReq = new FencingGuardRequest(
+            PartitionKey: "LEDGER-SHARD-01",
+            WorkerId: "worker-us-east-1b",
+            Region: "us-east-1",
+            Action: FencingAction.SIMULATE_SPLIT_BRAIN,
+            FencingToken: 2,
+            AmountCents: 450_000);
+
+        var fenceJson = JsonSerializer.Serialize(fenceReq, ChronicleJsonContext.Default.FencingGuardRequest);
+        Assert.Contains("\"SIMULATE_SPLIT_BRAIN\"", fenceJson, StringComparison.Ordinal);
+        var fenceDecoded = JsonSerializer.Deserialize(fenceJson, ChronicleJsonContext.Default.FencingGuardRequest);
+        Assert.NotNull(fenceDecoded);
+        Assert.Equal(FencingAction.SIMULATE_SPLIT_BRAIN, fenceDecoded.Action);
+        Assert.Equal(2L, fenceDecoded.FencingToken);
+    }
+
+    [Fact]
+    public void MultipleIndependentWorkflows_ShareSingleHashChainWithoutCrossContamination()
+    {
+        var log = new ImmutableEventLog();
+        var engine = new DurableSagaEngine(log);
+
+        var r1 = engine.ExecuteOrReplay(new SettlementRequest("WF-ISO-A", "ACC-CONCUNG-01", "M1", 10_000_00L));
+        var r2 = engine.ExecuteOrReplay(new SettlementRequest("WF-ISO-B", "ACC-US-CLIENT-02", "M2", 20_000_00L));
+
+        Assert.Equal(WorkflowStatus.Completed, r1.FinalStatus);
+        Assert.Equal(WorkflowStatus.Completed, r2.FinalStatus);
+        Assert.True(log.VerifyHashChain());
+        Assert.Equal(240_000_00L, engine.GetAccount("ACC-CONCUNG-01").BalanceCents);
+        Assert.Equal(100_000_00L, engine.GetAccount("ACC-US-CLIENT-02").BalanceCents);
+        Assert.Equal(r1.Events.Count + r2.Events.Count, log.GetAllEvents().Count);
+    }
 }

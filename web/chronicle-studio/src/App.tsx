@@ -1,20 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity,
   AlertTriangle,
   CheckCircle2,
-  Copy,
-  Cpu,
   Database,
+  Download,
   Play,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
   Terminal,
-  Zap,
 } from "lucide-react";
-import { DurablePipeline3D } from "./components/DurablePipeline3D";
+import { Stage3DSkeleton, TabPanelSkeleton } from "./components/SkeletonLoaders";
 import {
   ChronicleRuntime,
   SAGA_STEPS,
@@ -27,8 +24,26 @@ import {
   type WorkflowStatus,
 } from "./engines/chronicleEngine";
 import { ChroniclePostgresBridge, PRESET_QUERIES, type SqlQueryOutput } from "./engines/pgliteEngine";
+import {
+  DurableTimerRuntime,
+  FencingTokenRuntime,
+  buildSignedAuditDossier,
+  type FencingGuardResult,
+  type MisfirePolicy,
+  type TimerScheduleReplayResult,
+} from "./engines/timersFencingEngine";
+import { TRANSLATIONS, type Lang } from "./i18n/translations";
 
-type ActiveTab = "SAGA" | "PGLITE" | "HYBRIDCACHE" | "ADR";
+const DurablePipeline3D = lazy(() => import("./components/DurablePipeline3D"));
+const PgliteWorkbenchTab = lazy(() => import("./components/tabs/PgliteWorkbenchTab"));
+const HybridCacheLabTab = lazy(() => import("./components/tabs/HybridCacheLabTab"));
+const ArchitectureAdrTab = lazy(() => import("./components/tabs/ArchitectureAdrTab"));
+const TimersFencingTab = lazy(() => import("./components/tabs/TimersFencingTab"));
+
+type ActiveTab = "SAGA" | "PGLITE" | "HYBRIDCACHE" | "ADR" | "TIMERS_FENCING";
+
+const BASE_TIMER_UNIX = 1764806400; // 2025-12-04T00:00:00Z
+const PARTITION_KEY = "LEDGER-SHARD-APAC-01";
 
 function makeInitialSteps(): Record<string, StepVisualState> {
   const m: Record<string, StepVisualState> = {};
@@ -39,9 +54,12 @@ function makeInitialSteps(): Record<string, StepVisualState> {
 export default function App() {
   const runtimeRef = useRef(new ChronicleRuntime());
   const pgRef = useRef(new ChroniclePostgresBridge());
+  const timerRef = useRef(new DurableTimerRuntime());
+  const fencingRef = useRef(new FencingTokenRuntime());
+  const fencingClockRef = useRef(1_764_806_400_000);
 
   const [tab, setTab] = useState<ActiveTab>("SAGA");
-  const [lang, setLang] = useState<"EN" | "VI">("EN");
+  const [lang, setLang] = useState<Lang>("EN");
   const [cameraPreset, setCameraPreset] = useState<"ISO" | "TOP" | "VAULT">("ISO");
 
   const [workflowId, setWorkflowId] = useState("WF-SETTLE-2026-01");
@@ -53,9 +71,7 @@ export default function App() {
   const [accounts, setAccounts] = useState<LedgerAccount[]>(() => runtimeRef.current.getAccounts());
   const [events, setEvents] = useState<WorkflowEventRecord[]>([]);
   const [outbox, setOutbox] = useState<OutboxRecord[]>([]);
-  const [statusLog, setStatusLog] = useState<string>(
-    "Ready. Execute a 6-step Financial Settlement Saga or simulate a mid-flight worker SIGKILL."
-  );
+  const [statusLog, setStatusLog] = useState<string>(TRANSLATIONS.EN.console.bootStatus);
 
   // PGlite Real WASM Postgres state
   const [pgMode, setPgMode] = useState<"BOOTING" | "PGLITE_WASM_POSTGRES_17" | "FALLBACK_MEMORY">("BOOTING");
@@ -66,7 +82,19 @@ export default function App() {
   const [concurrentReqs, setConcurrentReqs] = useState(500);
   const [originDbMs, setOriginDbMs] = useState(28);
   const [copiedCto, setCopiedCto] = useState(false);
+  const [exportedAudit, setExportedAudit] = useState(false);
 
+  // Tab 05: Durable Timers & Fencing Guard state
+  const [cronExpr, setCronExpr] = useState("*/5 * * * *");
+  const [misfirePolicy, setMisfirePolicy] = useState<MisfirePolicy>("FIRE_ONCE");
+  const [outageMinutes, setOutageMinutes] = useState(25);
+  const [simulateSigkill, setSimulateSigkill] = useState(true);
+  const [timerRunSeq, setTimerRunSeq] = useState(1);
+  const [timerResult, setTimerResult] = useState<TimerScheduleReplayResult | null>(null);
+  const [timerError, setTimerError] = useState<string | null>(null);
+  const [fencingResult, setFencingResult] = useState<FencingGuardResult | null>(null);
+
+  const t = TRANSLATIONS[lang];
   const hashAudit = useMemo(() => verifyHashChain(events), [events]);
   const stampede = useMemo(
     () => simulateHybridCacheStampede(concurrentReqs, originDbMs),
@@ -81,7 +109,13 @@ export default function App() {
     setAccounts(accs);
     setEvents(evts);
     setOutbox(ob);
-    await pgRef.current.syncState(accs, evts, ob);
+    await pgRef.current.syncState(
+      accs,
+      evts,
+      ob,
+      timerRef.current.getCheckpoints(),
+      fencingRef.current.getAllTimelineEntries()
+    );
   };
 
   useEffect(() => {
@@ -90,7 +124,8 @@ export default function App() {
       const mode = await pgRef.current.init();
       if (!active) return;
       setPgMode(mode);
-      // Seed one initial crash -> replay trace so CTOs see live data immediately on load
+
+      // Seed initial crash -> replay Saga trace + Timer Wheel + Fencing Split-Brain proof
       const rt = runtimeRef.current;
       rt.executeOrReplay({
         workflowId: "WF-BOOT-DEMO",
@@ -105,6 +140,32 @@ export default function App() {
         merchantId: "MERCH-700",
         amountCents: 250_000,
       });
+
+      const bootTimer = timerRef.current.scheduleAndReplay({
+        workflowId: "WF-TIMER-BOOT",
+        timerId: "CRON-SETTLE-1",
+        cronExpression: "*/5 * * * *",
+        misfirePolicy: "FIRE_ONCE",
+        scheduledAtUnixSeconds: BASE_TIMER_UNIX,
+        sleepDurationSeconds: 300,
+        outageDurationSeconds: 1200,
+        currentTimeUnixSeconds: BASE_TIMER_UNIX + 1500,
+        simulateSigkillDuringSleep: true,
+      });
+
+      const bootFencing = fencingRef.current.execute({
+        partitionKey: PARTITION_KEY,
+        workerId: "worker-us-east-1b",
+        region: "us-east-1",
+        action: "SIMULATE_SPLIT_BRAIN",
+        amountCents: 450_000,
+        leaseTtlMs: 10_000,
+        nowUnixMs: fencingClockRef.current,
+        zombieWorkerId: "worker-ap-southeast-1a",
+        zombieRegion: "ap-southeast-1",
+      });
+      fencingClockRef.current += 20_000;
+
       if (!active) return;
       setWorkflowStatus(recovered.finalStatus);
       setStepStates(recovered.stepStates);
@@ -114,9 +175,9 @@ export default function App() {
         comp: recovered.compensationsExecuted,
         sideEffects: recovered.sideEffectCount,
       });
-      setStatusLog(
-        "Boot trace verified: WF-BOOT-DEMO crashed at Step 3 (DebitLedger), rebooted, replayed Steps 1-2 from Immutable Log (0 duplicate debits), and committed atomically."
-      );
+      setTimerResult(bootTimer);
+      setFencingResult(bootFencing);
+      setStatusLog(TRANSLATIONS.EN.console.bootStatus);
       await syncAllToPostgres();
       const firstQuery = await pgRef.current.runQuery(PRESET_QUERIES[0].sql);
       if (active) setSqlOutput(firstQuery);
@@ -148,19 +209,27 @@ export default function App() {
 
       if (mode === "CRASH_STEP3") {
         setStatusLog(
-          `SIGKILL injected at Step 3 (DebitLedger) for ${res.workflowId}. Click "REPLAY & RECOVER" with the SAME Workflow ID to watch deterministic recovery.`
+          lang === "VI"
+            ? `Đã tiêm SIGKILL tại Bước 3 (DebitLedger) cho ${res.workflowId}. Bấm "KHỞI ĐỘNG LẠI & REPLAY" cùng mã Workflow ID để xem phục hồi không trừ kép.`
+            : `SIGKILL injected at Step 3 (DebitLedger) for ${res.workflowId}. Click "REBOOT WORKER & REPLAY LOG" with the SAME Workflow ID for deterministic recovery.`
         );
       } else if (mode === "REPLAY") {
         setStatusLog(
-          `Deterministic Replay succeeded for ${res.workflowId}: replayed ${res.stepsReplayedFromLog} steps from log, executed ${res.stepsExecutedLive} remaining steps, total side effects = ${res.sideEffectCount} (0 double debits).`
+          lang === "VI"
+            ? `Replay xác định thành công cho ${res.workflowId}: phát lại ${res.stepsReplayedFromLog} bước từ log, chạy mới ${res.stepsExecutedLive} bước, tổng side-effects = ${res.sideEffectCount} (0 trừ tiền kép).`
+            : `Deterministic Replay succeeded for ${res.workflowId}: replayed ${res.stepsReplayedFromLog} steps from log, executed ${res.stepsExecutedLive} remaining steps, total side effects = ${res.sideEffectCount} (0 double debits).`
         );
       } else if (mode === "POISON_STEP5") {
         setStatusLog(
-          `Poison fault at Step 5 triggered LIFO Saga Compensation (${res.compensationsExecuted} rollbacks: ReleaseInventory -> RefundLedger -> ReleaseFunds). Exact balance restored.`
+          lang === "VI"
+            ? `Lỗi độc tại Bước 5 kích hoạt bù trừ Saga LIFO (${res.compensationsExecuted} bước hoàn tác: ReleaseInventory -> RefundLedger -> ReleaseFunds). Đã khôi phục chính xác số dư.`
+            : `Poison fault at Step 5 triggered LIFO Saga Compensation (${res.compensationsExecuted} rollbacks: ReleaseInventory -> RefundLedger -> ReleaseFunds). Exact balance restored.`
         );
       } else {
         setStatusLog(
-          `Workflow ${res.workflowId} completed all 6 steps atomically with Pending Transactional Outbox message written in the same commit.`
+          lang === "VI"
+            ? `Workflow ${res.workflowId} hoàn tất nguyên tử 6 bước cùng bản ghi Transactional Outbox ở trạng thái Pending.`
+            : `Workflow ${res.workflowId} completed all 6 steps atomically with Pending Transactional Outbox message written in the same commit.`
         );
       }
 
@@ -176,8 +245,12 @@ export default function App() {
     const count = runtimeRef.current.dispatchPendingOutbox(failBroker);
     setStatusLog(
       failBroker
-        ? "Simulated broker outage: Pending outbox retries incremented (3 failures -> Dead-Letter Queue)."
-        : `Outbox Relay dispatched ${count} pending message(s) cleanly to Kafka / ServiceBus.`
+        ? lang === "VI"
+          ? "Giả lập sự cố broker: đã tăng số lần thử lại outbox (3 lần lỗi -> cách ly Dead-Letter Queue)."
+          : "Simulated broker outage: Pending outbox retries incremented (3 failures -> Dead-Letter Queue)."
+        : lang === "VI"
+          ? `Outbox Relay đã phát thành công ${count} bản ghi sang Kafka / ServiceBus.`
+          : `Outbox Relay dispatched ${count} pending message(s) cleanly to Kafka / ServiceBus.`
     );
     await syncAllToPostgres();
     setSqlOutput(await pgRef.current.runQuery(sqlText));
@@ -188,18 +261,24 @@ export default function App() {
     if (!target) return;
     runtimeRef.current.tamperEventPayload(target.seqId, '{"amountCents":999999999,"tampered":true}');
     setStatusLog(
-      `Tampered payload on Sequence #${target.seqId}! SHA-256 Hash-Chain Auditor immediately flagged chain corruption.`
+      lang === "VI"
+        ? `Đã sửa lén payload tại Sequence #${target.seqId}! Bộ kiểm toán SHA-256 lập tức phát hiện chuỗi bị phá vỡ.`
+        : `Tampered payload on Sequence #${target.seqId}! SHA-256 Hash-Chain Auditor immediately flagged chain corruption.`
     );
     await syncAllToPostgres();
   };
 
   const handleReset = async () => {
     runtimeRef.current.reset();
+    timerRef.current.reset();
+    fencingRef.current.reset();
     setWorkflowStatus("IDLE");
     setStepStates(makeInitialSteps());
     setStats({ live: 0, replayed: 0, comp: 0, sideEffects: 0 });
+    setTimerResult(null);
+    setFencingResult(null);
     setWorkflowId(`WF-SETTLE-${Math.floor(100 + Math.random() * 899)}`);
-    setStatusLog("Cluster reset. Ledger accounts re-seeded and immutable event log cleared.");
+    setStatusLog(t.console.resetStatus);
     await syncAllToPostgres();
     setSqlOutput(await pgRef.current.runQuery(sqlText));
   };
@@ -211,13 +290,146 @@ export default function App() {
     setSqlOutput(out);
   };
 
+  const handleRunTimerReplay = async (freshWindow: boolean) => {
+    setTimerError(null);
+    const seq = freshWindow ? timerRunSeq + 1 : timerRunSeq;
+    if (freshWindow) setTimerRunSeq(seq);
+    try {
+      const res = timerRef.current.scheduleAndReplay({
+        workflowId: "WF-TIMER-LAB",
+        timerId: `CRON-WHEEL-${seq}`,
+        cronExpression: cronExpr,
+        misfirePolicy,
+        scheduledAtUnixSeconds: BASE_TIMER_UNIX,
+        sleepDurationSeconds: 300,
+        outageDurationSeconds: outageMinutes * 60,
+        currentTimeUnixSeconds: BASE_TIMER_UNIX + outageMinutes * 60,
+        simulateSigkillDuringSleep: simulateSigkill,
+      });
+      setTimerResult(res);
+      setStatusLog(
+        `Timer Wheel [${res.misfirePolicy}] evaluated ${res.dueOccurrencesCount} due slot(s): fired=${res.firedCount}, skipped=${res.skippedCount}, duplicatesPrevented=${res.duplicateFiresPrevented}.`
+      );
+      await syncAllToPostgres();
+    } catch (err) {
+      setTimerError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleAcquireApac = async () => {
+    fencingClockRef.current += 12_000;
+    const res = fencingRef.current.execute({
+      partitionKey: PARTITION_KEY,
+      workerId: "worker-ap-southeast-1a",
+      region: "ap-southeast-1",
+      action: "ACQUIRE_LEASE",
+      leaseTtlMs: 10_000,
+      nowUnixMs: fencingClockRef.current,
+    });
+    setFencingResult(res);
+    setStatusLog(res.message);
+    await syncAllToPostgres();
+  };
+
+  const handleFailoverUsEast = async () => {
+    fencingClockRef.current += 15_000;
+    const res = fencingRef.current.execute({
+      partitionKey: PARTITION_KEY,
+      workerId: "worker-us-east-1b",
+      region: "us-east-1",
+      action: "ACQUIRE_LEASE",
+      leaseTtlMs: 10_000,
+      nowUnixMs: fencingClockRef.current,
+    });
+    setFencingResult(res);
+    setStatusLog(res.message);
+    await syncAllToPostgres();
+  };
+
+  const handleFireZombieAttack = async () => {
+    fencingClockRef.current += 20_000;
+    const res = fencingRef.current.execute({
+      partitionKey: PARTITION_KEY,
+      workerId: "worker-us-east-1b",
+      region: "us-east-1",
+      action: "SIMULATE_SPLIT_BRAIN",
+      amountCents: Math.max(100, Math.round(amountUsd * 100)),
+      leaseTtlMs: 10_000,
+      nowUnixMs: fencingClockRef.current,
+      zombieWorkerId: "worker-ap-southeast-1a",
+      zombieRegion: "ap-southeast-1",
+    });
+    setFencingResult(res);
+    setStatusLog(`[HTTP ${res.httpStatus} ${res.errorCode ?? ""}] ${res.message}`);
+    await syncAllToPostgres();
+  };
+
+  const handleValidLeaderCommit = async () => {
+    const activeEpoch = fencingResult?.currentEpoch ?? 0;
+    if (activeEpoch === 0) {
+      await handleAcquireApac();
+      return;
+    }
+    fencingClockRef.current += 100;
+    const res = fencingRef.current.execute({
+      partitionKey: PARTITION_KEY,
+      workerId: fencingResult?.activeLeaderWorkerId ?? "worker-us-east-1b",
+      region: fencingResult?.activeLeaderRegion ?? "us-east-1",
+      action: "COMMIT_LEDGER",
+      fencingToken: activeEpoch,
+      amountCents: Math.max(100, Math.round(amountUsd * 100)),
+      leaseTtlMs: 10_000,
+      nowUnixMs: fencingClockRef.current,
+    });
+    setFencingResult(res);
+    setStatusLog(`[HTTP ${res.httpStatus}] ${res.message}`);
+    await syncAllToPostgres();
+  };
+
+  const handleResetFencing = async () => {
+    fencingRef.current.reset();
+    fencingClockRef.current = 1_764_806_400_000;
+    setFencingResult(null);
+    setStatusLog(`Partition ${PARTITION_KEY} fencing epoch state cleared.`);
+    await syncAllToPostgres();
+  };
+
+  const handleExportAuditJson = () => {
+    const dossier = buildSignedAuditDossier({
+      pgEngineMode: pgMode,
+      accounts,
+      events,
+      outbox,
+      timerReplay: timerResult,
+      fencingGuard: fencingResult,
+    });
+    const json = JSON.stringify(dossier, null, 2);
+    try {
+      const blob = new Blob([json], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `chronicle-v3-audit-${dossier.dossierSha256.slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      /* noop in non-DOM test runtimes */
+    }
+    setExportedAudit(true);
+    setStatusLog(`Exported signed JSON Audit Dossier (SHA-256: ${dossier.dossierSha256.slice(0, 16)}...).`);
+    setTimeout(() => setExportedAudit(false), 2400);
+  };
+
   const handleCopyCtoBrief = async () => {
     const brief = [
-      "CHRONICLE DURABLE ENGINE — Truong Van Tinh (.NET 10 Native AOT + PGlite WASM Postgres)",
+      "CHRONICLE DURABLE ENGINE v3.0 — Truong Van Tinh (.NET 10 Native AOT + PGlite PG17 WASM)",
       "- Durable Execution: Temporal-style deterministic replay from SHA-256 hash-chained EventStore (0 duplicate debits across SIGKILL)",
       "- LIFO Saga Compensation: Automatic reverse unwind (ReleaseInventory -> RefundLedger -> ReleaseFunds) + atomic Transactional Outbox",
-      "- .NET 10 HybridCache + IBufferDistributedCache + JsonSerializerContext Source Generation (14ms AOT cold-start, 1 origin hit / 500 stampede reqs)",
-      "- Live Browser Postgres: Real @electric-sql/pglite WASM PostgreSQL 17 executing live EXPLAIN ANALYZE & JSONB queries",
+      "- Durable Timer Wheel & Cron Misfire Engine: O(1) 64-slot wheel with SKIP / FIRE_ONCE / CATCH_UP policies & SIGKILL sleep checkpoints",
+      "- Cross-Region Active-Active Fencing Guard: Monotonic epoch tokens rejecting stale zombie commits with HTTP 409 STALE_FENCING_TOKEN",
+      "- .NET 10 HybridCache + Native AOT RequestDelegateGenerator + Live @electric-sql/pglite PostgreSQL 17 WASM",
       "- Live URL: https://tvt987.github.io/chronicle-durable-engine/",
     ].join("\n");
     try {
@@ -237,28 +449,25 @@ export default function App() {
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#080A0D]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center border border-amber-500/60 bg-amber-500/10 font-mono text-xs font-bold text-amber-400">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center border border-amber-500/60 bg-amber-500/10 font-mono text-xs font-bold text-amber-400">
               CH
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-sm font-bold tracking-wider uppercase text-white sm:text-base">
-                  CHRONICLE // DURABLE EXECUTION ENGINE
+                  {t.brandTitle}
                 </h1>
-                <span className="hidden border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300 sm:inline">
-                  .NET 10 AOT + PGLITE WASM
+                <span className="hidden border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300 md:inline">
+                  {t.brandBadge}
                 </span>
               </div>
-              <p className="font-mono text-[11px] text-slate-400">
-                {lang === "EN"
-                  ? "Event Sourcing · Crash-Replay · LIFO Saga · Transactional Outbox · HybridCache"
-                  : "Thực thi bền vững · Phục hồi sau crash · Bù trừ Saga LIFO · Outbox nguyên tử · HybridCache"}
-              </p>
+              <p className="font-mono text-[11px] text-slate-400">{t.brandSubtitle}</p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
             <span
+              data-testid="pglite-badge"
               className={`inline-flex items-center gap-1.5 border px-2 py-1 ${
                 pgMode === "PGLITE_WASM_POSTGRES_17"
                   ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
@@ -267,10 +476,10 @@ export default function App() {
             >
               <Database className="h-3.5 w-3.5" />
               {pgMode === "BOOTING"
-                ? "PG WASM: BOOTING..."
+                ? t.pgBooting
                 : pgMode === "PGLITE_WASM_POSTGRES_17"
-                  ? "PGLITE POSTGRES 17: LIVE"
-                  : "SQL ENGINE: MEMORY"}
+                  ? t.pgLive
+                  : t.pgMemory}
             </span>
             <span
               className={`inline-flex items-center gap-1.5 border px-2 py-1 ${
@@ -280,10 +489,13 @@ export default function App() {
               }`}
             >
               {hashAudit.valid ? <ShieldCheck className="h-3.5 w-3.5" /> : <ShieldAlert className="h-3.5 w-3.5" />}
-              {hashAudit.valid ? `HASH CHAIN: VALID (${events.length})` : `TAMPER @ SEQ #${hashAudit.brokenAtSeqId}`}
+              {hashAudit.valid
+                ? `${t.hashValidPrefix} (${events.length})`
+                : `${t.hashTamperPrefix}${hashAudit.brokenAtSeqId}`}
             </span>
             <button
               type="button"
+              data-testid="lang-toggle-btn"
               onClick={() => setLang(lang === "EN" ? "VI" : "EN")}
               className="border border-white/15 bg-white/5 px-2.5 py-1 text-slate-200 transition hover:border-amber-400/60 hover:text-amber-300"
             >
@@ -293,20 +505,25 @@ export default function App() {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="mx-auto flex max-w-[1440px] overflow-x-auto border-t border-white/10 px-4 sm:px-6">
+        <nav
+          aria-label="Chronicle Workbench Sections"
+          className="mx-auto flex max-w-[1440px] overflow-x-auto border-t border-white/10 px-4 sm:px-6"
+        >
           {(
             [
-              ["SAGA", "01 // SAGA & CRASH REPLAY"],
-              ["PGLITE", "02 // PGLITE WASM POSTGRES"],
-              ["HYBRIDCACHE", "03 // HYBRIDCACHE & AOT LAB"],
-              ["ADR", "04 // ARCHITECTURE & CTO BRIEF"],
+              ["SAGA", t.tabs.SAGA],
+              ["PGLITE", t.tabs.PGLITE],
+              ["HYBRIDCACHE", t.tabs.HYBRIDCACHE],
+              ["ADR", t.tabs.ADR],
+              ["TIMERS_FENCING", t.tabs.TIMERS_FENCING],
             ] as const
           ).map(([key, label]) => (
             <button
               key={key}
               type="button"
+              data-tab={key}
               onClick={() => setTab(key)}
-              className={`whitespace-nowrap border-b-2 px-4 py-2.5 font-mono text-xs font-medium tracking-wide transition ${
+              className={`whitespace-nowrap border-b-2 px-3.5 py-2.5 font-mono text-xs font-medium tracking-wide transition ${
                 tab === key
                   ? "border-amber-400 text-amber-300"
                   : "border-transparent text-slate-400 hover:text-slate-200"
@@ -315,72 +532,90 @@ export default function App() {
               {label}
             </button>
           ))}
-        </div>
+        </nav>
       </header>
 
       <main className="mx-auto max-w-[1440px] space-y-5 px-4 py-5 sm:px-6">
         {/* Live Telemetry Strip */}
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <div className="border border-white/10 bg-[#0D1117] p-3">
-            <div className="font-mono text-[10px] uppercase text-slate-400">ACTIVE LEDGER BALANCE</div>
+            <div className="font-mono text-[10px] uppercase text-slate-400">{t.kpi.activeLedgerBalance}</div>
             <div className="mt-1 font-mono text-lg font-bold text-emerald-400">
-              ${activeAccount ? (activeAccount.balanceCents / 100).toLocaleString("en-US", { minimumFractionDigits: 2 }) : "0.00"}
+              $
+              {activeAccount
+                ? (activeAccount.balanceCents / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })
+                : "0.00"}
             </div>
             <div className="font-mono text-[10px] text-slate-500">
-              Reserved: ${activeAccount ? (activeAccount.reservedCents / 100).toFixed(2) : "0.00"} · RowVer #{activeAccount?.rowVersion ?? 1}
+              {t.kpi.reservedPrefix}: ${activeAccount ? (activeAccount.reservedCents / 100).toFixed(2) : "0.00"} ·
+              RowVer #{activeAccount?.rowVersion ?? 1}
             </div>
           </div>
 
           <div className="border border-white/10 bg-[#0D1117] p-3">
-            <div className="font-mono text-[10px] uppercase text-slate-400">REPLAYED / LIVE STEPS</div>
+            <div className="font-mono text-[10px] uppercase text-slate-400">{t.kpi.replayedLiveSteps}</div>
             <div className="mt-1 font-mono text-lg font-bold text-cyan-300">
-              {stats.replayed} <span className="text-xs text-slate-500">log</span> / {stats.live}{" "}
-              <span className="text-xs text-slate-500">live</span>
+              {stats.replayed} <span className="text-xs text-slate-500">{t.kpi.logLabel}</span> / {stats.live}{" "}
+              <span className="text-xs text-slate-500">{t.kpi.liveLabel}</span>
             </div>
-            <div className="font-mono text-[10px] text-slate-500">Side Effects Executed: {stats.sideEffects}</div>
+            <div className="font-mono text-[10px] text-slate-500">
+              {t.kpi.sideEffectsExecuted}: {stats.sideEffects}
+            </div>
           </div>
 
           <div className="border border-white/10 bg-[#0D1117] p-3">
-            <div className="font-mono text-[10px] uppercase text-slate-400">LIFO COMPENSATIONS</div>
+            <div className="font-mono text-[10px] uppercase text-slate-400">{t.kpi.lifoCompensations}</div>
             <div className="mt-1 font-mono text-lg font-bold text-amber-400">{stats.comp}</div>
-            <div className="font-mono text-[10px] text-slate-500">Zero Orphaned Locks / Double-Debits</div>
+            <div className="font-mono text-[10px] text-slate-500">{t.kpi.zeroOrphanedLocks}</div>
           </div>
 
           <div className="border border-white/10 bg-[#0D1117] p-3">
-            <div className="font-mono text-[10px] uppercase text-slate-400">TRANSACTIONAL OUTBOX</div>
+            <div className="font-mono text-[10px] uppercase text-slate-400">{t.kpi.transactionalOutbox}</div>
             <div className="mt-1 font-mono text-lg font-bold text-white">
               {outbox.filter((m) => m.state === "PENDING").length}{" "}
-              <span className="text-xs font-normal text-amber-300">pending</span> ·{" "}
+              <span className="text-xs font-normal text-amber-300">{t.kpi.pendingLabel}</span> ·{" "}
               {outbox.filter((m) => m.state === "DISPATCHED").length}{" "}
-              <span className="text-xs font-normal text-emerald-300">sent</span>
+              <span className="text-xs font-normal text-emerald-300">{t.kpi.sentLabel}</span>
             </div>
             <div className="font-mono text-[10px] text-slate-500">
-              DLQ Quarantined: {outbox.filter((m) => m.state === "DEAD_LETTERED").length}
+              {t.kpi.dlqQuarantined}: {outbox.filter((m) => m.state === "DEAD_LETTERED").length}
             </div>
           </div>
 
           <div className="col-span-2 border border-white/10 bg-[#0D1117] p-3 lg:col-span-1">
-            <div className="font-mono text-[10px] uppercase text-slate-400">EVENT INTEGRITY</div>
+            <div className="font-mono text-[10px] uppercase text-slate-400">{t.kpi.eventIntegrity}</div>
             <div className={`mt-1 font-mono text-lg font-bold ${hashAudit.valid ? "text-emerald-400" : "text-rose-400"}`}>
-              {hashAudit.valid ? "SHA-256 VERIFIED" : "CHAIN BROKEN"}
+              {hashAudit.valid ? t.kpi.sha256Verified : t.kpi.chainBroken}
             </div>
-            <div className="font-mono text-[10px] text-slate-500">{events.length} Immutable Log Frames</div>
+            <div className="font-mono text-[10px] text-slate-500">
+              {events.length} {t.kpi.immutableLogFrames}
+            </div>
           </div>
         </section>
 
         {/* Status Console Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border border-amber-500/30 bg-amber-500/5 px-3.5 py-2 font-mono text-xs text-amber-200">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <Terminal className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-            <span>{statusLog}</span>
+            <span className="break-words">{statusLog}</span>
           </div>
-          <button
-            type="button"
-            onClick={handleReset}
-            className="inline-flex items-center gap-1 border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] text-slate-200 hover:border-white/30"
-          >
-            <RotateCcw className="h-3 w-3" /> RESET CLUSTER
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportAuditJson}
+              className="inline-flex items-center gap-1 border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-200 hover:bg-emerald-500/20"
+            >
+              {exportedAudit ? <CheckCircle2 className="h-3 w-3" /> : <Download className="h-3 w-3" />}
+              {exportedAudit ? t.console.exportedAuditJson : t.console.exportAuditJson}
+            </button>
+            <button
+              type="button"
+              onClick={handleReset}
+              className="inline-flex items-center gap-1 border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] text-slate-200 hover:border-white/30"
+            >
+              <RotateCcw className="h-3 w-3" /> {t.console.resetCluster}
+            </button>
+          </div>
         </div>
 
         {/* TAB 1: SAGA & CRASH REPLAY */}
@@ -388,9 +623,9 @@ export default function App() {
           <div className="space-y-5">
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
               <div className="space-y-3 xl:col-span-8">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono text-xs font-semibold uppercase tracking-wider text-slate-300">
-                    LIVE 3D DURABLE WORKFLOW TOPOLOGY
+                    {t.saga.stageHeading}
                   </span>
                   <div className="flex gap-1 font-mono text-[10px]">
                     {(["ISO", "TOP", "VAULT"] as const).map((cam) => (
@@ -409,24 +644,27 @@ export default function App() {
                     ))}
                   </div>
                 </div>
-                <DurablePipeline3D
-                  stepStates={stepStates}
-                  workflowStatus={workflowStatus}
-                  outboxCount={outbox.length}
-                  cameraPreset={cameraPreset}
-                />
+                <Suspense fallback={<Stage3DSkeleton />}>
+                  <DurablePipeline3D
+                    stepStates={stepStates}
+                    workflowStatus={workflowStatus}
+                    outboxCount={outbox.length}
+                    cameraPreset={cameraPreset}
+                    hudBadge={t.saga.stageHudBadge}
+                  />
+                </Suspense>
               </div>
 
               {/* Control Deck */}
               <div className="flex flex-col justify-between border border-white/10 bg-[#0D1117] p-4 xl:col-span-4">
                 <div className="space-y-3">
                   <div className="border-b border-white/10 pb-2 font-mono text-xs font-semibold uppercase text-amber-300">
-                    FAULT INJECTION &amp; DETERMINISTIC REPLAY DECK
+                    {t.saga.deckTitle}
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
                     <label className="space-y-1 font-mono text-[10px] text-slate-400">
-                      <span>WORKFLOW ID (IDEMPOTENCY KEY)</span>
+                      <span>{t.saga.workflowIdLabel}</span>
                       <input
                         value={workflowId}
                         onChange={(e) => setWorkflowId(e.target.value)}
@@ -434,7 +672,7 @@ export default function App() {
                       />
                     </label>
                     <label className="space-y-1 font-mono text-[10px] text-slate-400">
-                      <span>SETTLEMENT AMOUNT (USD)</span>
+                      <span>{t.saga.amountUsdLabel}</span>
                       <input
                         type="number"
                         min={10}
@@ -447,7 +685,7 @@ export default function App() {
                   </div>
 
                   <label className="block space-y-1 font-mono text-[10px] text-slate-400">
-                    <span>SOURCE TREASURY ACCOUNT</span>
+                    <span>{t.saga.sourceAccountLabel}</span>
                     <select
                       value={accountId}
                       onChange={(e) => setAccountId(e.target.value)}
@@ -468,9 +706,9 @@ export default function App() {
                       className="flex items-center justify-between border border-emerald-500/50 bg-emerald-500/15 px-3 py-2 font-mono text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
                     >
                       <span className="inline-flex items-center gap-2">
-                        <Play className="h-3.5 w-3.5" /> 1. EXECUTE 6-STEP HAPPY PATH
+                        <Play className="h-3.5 w-3.5 shrink-0" /> {t.saga.btnHappy}
                       </span>
-                      <span className="text-[10px] text-emerald-400">ATOMIC</span>
+                      <span className="text-[10px] text-emerald-400">{t.saga.btnHappyTag}</span>
                     </button>
 
                     <button
@@ -479,9 +717,9 @@ export default function App() {
                       className="flex items-center justify-between border border-rose-500/50 bg-rose-500/15 px-3 py-2 font-mono text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
                     >
                       <span className="inline-flex items-center gap-2">
-                        <AlertTriangle className="h-3.5 w-3.5" /> 2. KILL WORKER @ STEP 3 (SIGKILL)
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" /> {t.saga.btnCrash}
                       </span>
-                      <span className="text-[10px] text-rose-400">CRASH</span>
+                      <span className="text-[10px] text-rose-400">{t.saga.btnCrashTag}</span>
                     </button>
 
                     <button
@@ -490,9 +728,9 @@ export default function App() {
                       className="flex items-center justify-between border border-cyan-500/50 bg-cyan-500/15 px-3 py-2 font-mono text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25"
                     >
                       <span className="inline-flex items-center gap-2">
-                        <RefreshCw className="h-3.5 w-3.5" /> 3. REBOOT WORKER &amp; REPLAY LOG
+                        <RefreshCw className="h-3.5 w-3.5 shrink-0" /> {t.saga.btnReplay}
                       </span>
-                      <span className="text-[10px] text-cyan-400">0 DOUBLE DEBIT</span>
+                      <span className="text-[10px] text-cyan-400">{t.saga.btnReplayTag}</span>
                     </button>
 
                     <button
@@ -501,9 +739,9 @@ export default function App() {
                       className="flex items-center justify-between border border-amber-500/50 bg-amber-500/15 px-3 py-2 font-mono text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
                     >
                       <span className="inline-flex items-center gap-2">
-                        <RotateCcw className="h-3.5 w-3.5" /> 4. POISON FAULT @ STEP 5 (LIFO UNWIND)
+                        <RotateCcw className="h-3.5 w-3.5 shrink-0" /> {t.saga.btnPoison}
                       </span>
-                      <span className="text-[10px] text-amber-400">SAGA ROLLBACK</span>
+                      <span className="text-[10px] text-amber-400">{t.saga.btnPoisonTag}</span>
                     </button>
                   </div>
                 </div>
@@ -514,21 +752,21 @@ export default function App() {
                     onClick={() => handleDispatchOutbox(false)}
                     className="flex-1 border border-white/15 bg-white/5 px-2 py-1.5 text-slate-200 hover:border-emerald-400/60 hover:text-emerald-300"
                   >
-                    RELAY OUTBOX
+                    {t.saga.btnRelayOutbox}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDispatchOutbox(true)}
                     className="flex-1 border border-white/15 bg-white/5 px-2 py-1.5 text-slate-200 hover:border-amber-400/60 hover:text-amber-300"
                   >
-                    FAIL BROKER (DLQ)
+                    {t.saga.btnFailBroker}
                   </button>
                   <button
                     type="button"
                     onClick={handleTamperEvent}
                     className="w-full border border-rose-500/35 bg-rose-500/10 px-2 py-1.5 text-rose-300 hover:bg-rose-500/20"
                   >
-                    SIMULATE DB PAYLOAD TAMPER (BREAK SHA-256 CHAIN)
+                    {t.saga.btnTamper}
                   </button>
                 </div>
               </div>
@@ -539,20 +777,22 @@ export default function App() {
               <div className="border border-white/10 bg-[#0D1117] p-4 lg:col-span-8">
                 <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
                   <span className="font-mono text-xs font-semibold uppercase text-slate-200">
-                    IMMUTABLE APPEND-ONLY EVENT HISTORY (SHA-256 CHAINED)
+                    {t.saga.eventHistoryHeading}
                   </span>
-                  <span className="font-mono text-[10px] text-slate-400">{events.length} EVENTS</span>
+                  <span className="font-mono text-[10px] text-slate-400">
+                    {events.length} {t.saga.eventsUnit}
+                  </span>
                 </div>
                 <div className="max-h-[280px] overflow-auto">
                   <table className="w-full border-collapse text-left font-mono text-[11px]">
                     <thead className="sticky top-0 bg-[#11161F] text-[10px] uppercase text-slate-400">
                       <tr>
-                        <th className="border-b border-white/10 px-2 py-1.5">SEQ</th>
-                        <th className="border-b border-white/10 px-2 py-1.5">WORKFLOW</th>
-                        <th className="border-b border-white/10 px-2 py-1.5">EVENT TYPE</th>
-                        <th className="border-b border-white/10 px-2 py-1.5">STEP</th>
-                        <th className="border-b border-white/10 px-2 py-1.5">STATUS</th>
-                        <th className="border-b border-white/10 px-2 py-1.5">SHA-256</th>
+                        <th className="border-b border-white/10 px-2 py-1.5">{t.saga.colSeq}</th>
+                        <th className="border-b border-white/10 px-2 py-1.5">{t.saga.colWorkflow}</th>
+                        <th className="border-b border-white/10 px-2 py-1.5">{t.saga.colEventType}</th>
+                        <th className="border-b border-white/10 px-2 py-1.5">{t.saga.colStep}</th>
+                        <th className="border-b border-white/10 px-2 py-1.5">{t.saga.colStatus}</th>
+                        <th className="border-b border-white/10 px-2 py-1.5">{t.saga.colSha256}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/5">
@@ -596,13 +836,15 @@ export default function App() {
               <div className="border border-white/10 bg-[#0D1117] p-4 lg:col-span-4">
                 <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
                   <span className="font-mono text-xs font-semibold uppercase text-slate-200">
-                    TRANSACTIONAL OUTBOX TABLE
+                    {t.saga.outboxHeading}
                   </span>
-                  <span className="font-mono text-[10px] text-slate-400">{outbox.length} ROWS</span>
+                  <span className="font-mono text-[10px] text-slate-400">
+                    {outbox.length} {t.saga.rowsUnit}
+                  </span>
                 </div>
                 <div className="max-h-[280px] space-y-2 overflow-auto font-mono text-[11px]">
                   {outbox.length === 0 ? (
-                    <div className="p-4 text-center text-slate-500">No outbox records committed yet.</div>
+                    <div className="p-4 text-center text-slate-500">{t.saga.noOutboxYet}</div>
                   ) : (
                     outbox
                       .slice()
@@ -638,317 +880,73 @@ export default function App() {
 
         {/* TAB 2: LIVE PGLITE WASM POSTGRES WORKBENCH */}
         {tab === "PGLITE" && (
-          <div className="space-y-4">
-            <div className="border border-white/10 bg-[#0D1117] p-4">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-                <div>
-                  <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-emerald-300">
-                    REAL POSTGRESQL 17 IN WEBASSEMBLY (@electric-sql/pglite) — LIVE SQL WORKBENCH
-                  </h2>
-                  <p className="mt-0.5 font-mono text-[11px] text-slate-400">
-                    Every Saga commit, crash-replay, and outbox row is persisted via real SQL transactions directly inside your browser.
-                  </p>
-                </div>
-                <span className="border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 font-mono text-[10px] text-emerald-300">
-                  MODE: {pgMode}
-                </span>
-              </div>
-
-              <div className="mb-3 flex flex-wrap gap-1.5">
-                {PRESET_QUERIES.map((pq) => (
-                  <button
-                    key={pq.id}
-                    type="button"
-                    onClick={() => handleExecuteSql(pq.sql)}
-                    className="border border-white/15 bg-[#080A0D] px-2.5 py-1 font-mono text-[11px] text-slate-300 transition hover:border-amber-400/60 hover:text-amber-300"
-                  >
-                    {pq.label}
-                  </button>
-                ))}
-              </div>
-
-              <textarea
-                value={sqlText}
-                onChange={(e) => setSqlText(e.target.value)}
-                rows={6}
-                spellCheck={false}
-                className="w-full border border-white/15 bg-[#06080B] p-3 font-mono text-xs text-emerald-200 focus:border-amber-400 focus:outline-none"
-              />
-
-              <div className="mt-2.5 flex items-center justify-between">
-                <span className="font-mono text-[11px] text-slate-400">
-                  Tables: <code className="text-slate-200">ledger_accounts</code>,{" "}
-                  <code className="text-slate-200">workflow_events</code> (JSONB + B-Tree idx),{" "}
-                  <code className="text-slate-200">outbox_messages</code>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleExecuteSql()}
-                  className="inline-flex items-center gap-1.5 border border-amber-400/60 bg-amber-500/20 px-4 py-1.5 font-mono text-xs font-semibold text-amber-200 hover:bg-amber-500/30"
-                >
-                  <Play className="h-3.5 w-3.5" /> EXECUTE SQL
-                </button>
-              </div>
-            </div>
-
-            {sqlOutput && (
-              <div className="border border-white/10 bg-[#0D1117] p-4">
-                <div className="mb-2 flex items-center justify-between font-mono text-[11px] text-slate-400">
-                  <span>
-                    RESULT SET: <strong className="text-white">{sqlOutput.rowCount}</strong> rows ·{" "}
-                    <strong className="text-emerald-300">{sqlOutput.elapsedMs} ms</strong> ({sqlOutput.engineMode})
-                  </span>
-                </div>
-                {sqlOutput.error ? (
-                  <div className="border border-rose-500/40 bg-rose-500/10 p-3 font-mono text-xs text-rose-300">
-                    SQL ERROR: {sqlOutput.error}
-                  </div>
-                ) : (
-                  <div className="max-h-[340px] overflow-auto">
-                    <table className="w-full border-collapse text-left font-mono text-[11px]">
-                      <thead className="sticky top-0 bg-[#11161F] text-[10px] uppercase text-slate-400">
-                        <tr>
-                          {sqlOutput.columns.map((col) => (
-                            <th key={col} className="border-b border-white/10 px-2.5 py-1.5">
-                              {col}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/5">
-                        {sqlOutput.rows.map((r, idx) => (
-                          <tr key={idx} className="hover:bg-white/[0.02]">
-                            {sqlOutput.columns.map((col) => (
-                              <td key={col} className="whitespace-pre-wrap px-2.5 py-1.5 text-slate-200">
-                                {typeof r[col] === "object" && r[col] !== null ? JSON.stringify(r[col]) : String(r[col] ?? "NULL")}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          <Suspense fallback={<TabPanelSkeleton label="HYDRATING PGLITE PG17 WORKBENCH..." />}>
+            <PgliteWorkbenchTab
+              t={t}
+              lang={lang}
+              pgMode={pgMode}
+              sqlText={sqlText}
+              setSqlText={setSqlText}
+              sqlOutput={sqlOutput}
+              onExecuteSql={handleExecuteSql}
+            />
+          </Suspense>
         )}
 
         {/* TAB 3: .NET 10 HYBRIDCACHE & NATIVE AOT LAB */}
         {tab === "HYBRIDCACHE" && (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <div className="space-y-4 border border-white/10 bg-[#0D1117] p-5 lg:col-span-5">
-              <div className="border-b border-white/10 pb-2 font-mono text-xs font-bold uppercase text-amber-300">
-                STAMPEDE STORM CONTROLS (.NET 10 HYBRIDCACHE)
-              </div>
-
-              <label className="block space-y-1.5 font-mono text-xs">
-                <div className="flex justify-between text-slate-300">
-                  <span>CONCURRENT CACHE MISSES (BURST)</span>
-                  <span className="font-bold text-amber-300">{concurrentReqs} reqs</span>
-                </div>
-                <input
-                  type="range"
-                  min={32}
-                  max={2000}
-                  step={32}
-                  value={concurrentReqs}
-                  onChange={(e) => setConcurrentReqs(Number(e.target.value))}
-                  className="w-full accent-amber-400"
-                />
-              </label>
-
-              <label className="block space-y-1.5 font-mono text-xs">
-                <div className="flex justify-between text-slate-300">
-                  <span>POSTGRES ORIGIN QUERY LATENCY</span>
-                  <span className="font-bold text-cyan-300">{originDbMs} ms</span>
-                </div>
-                <input
-                  type="range"
-                  min={5}
-                  max={100}
-                  step={5}
-                  value={originDbMs}
-                  onChange={(e) => setOriginDbMs(Number(e.target.value))}
-                  className="w-full accent-cyan-400"
-                />
-              </label>
-
-              <div className="space-y-2 border-t border-white/10 pt-3 font-mono text-[11px] text-slate-300">
-                <div className="flex items-center gap-2 text-emerald-300">
-                  <Zap className="h-3.5 w-3.5" /> Single-Flight Request Coalescing: <strong>{stampede.coalescedRequests}</strong> DB calls eliminated
-                </div>
-                <div className="flex items-center gap-2 text-cyan-300">
-                  <Cpu className="h-3.5 w-3.5" /> IBufferDistributedCache + [ImmutableObject(true)]:{" "}
-                  <strong>-{Math.round((1 - stampede.hybridAllocKb / stampede.naiveAllocKb) * 100)}%</strong> GC byte[] pressure
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-4 border border-white/10 bg-[#0D1117] p-5 lg:col-span-7">
-              <div className="border-b border-white/10 pb-2 font-mono text-xs font-bold uppercase text-slate-200">
-                HEAD-TO-HEAD BENCHMARK: NAIVE REDIS vs .NET 10 HYBRIDCACHE + NATIVE AOT
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="border border-rose-500/35 bg-rose-500/5 p-3.5 font-mono">
-                  <div className="text-[10px] uppercase text-rose-300">NAIVE CACHE-ASIDE + JIT</div>
-                  <div className="mt-2 space-y-1.5 text-xs">
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Origin DB Hits:</span>
-                      <span className="font-bold text-rose-300">{stampede.naiveDbHits}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Stampede P99:</span>
-                      <span className="font-bold text-rose-300">{stampede.naiveP99Ms} ms</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Serializer Alloc:</span>
-                      <span className="font-bold text-rose-300">{stampede.naiveAllocKb} KB</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Cold Start / Image:</span>
-                      <span className="text-slate-300">
-                        {stampede.jitColdStartMs} ms / {stampede.jitImageMb} MB
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="border border-emerald-500/45 bg-emerald-500/10 p-3.5 font-mono">
-                  <div className="text-[10px] uppercase text-emerald-300">.NET 10 HYBRIDCACHE + NATIVE AOT</div>
-                  <div className="mt-2 space-y-1.5 text-xs">
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Origin DB Hits:</span>
-                      <span className="font-bold text-emerald-300">{stampede.hybridDbHits} (Single-Flight)</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Stampede P99:</span>
-                      <span className="font-bold text-emerald-300">{stampede.hybridP99Ms} ms</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Pooled Buffer Alloc:</span>
-                      <span className="font-bold text-emerald-300">{stampede.hybridAllocKb} KB</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Cold Start / Image:</span>
-                      <span className="font-bold text-emerald-300">
-                        {stampede.aotColdStartMs} ms / {stampede.aotImageMb} MB
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Visual Bar Comparison */}
-              <div className="space-y-2.5 pt-1 font-mono text-[11px]">
-                <div>
-                  <div className="mb-1 flex justify-between text-slate-400">
-                    <span>P99 LATENCY UNDER {stampede.concurrentRequests}-REQ STAMPEDE</span>
-                    <span className="text-emerald-300">
-                      {(stampede.naiveP99Ms / Math.max(1, stampede.hybridP99Ms)).toFixed(1)}x FASTER
-                    </span>
-                  </div>
-                  <div className="space-y-1">
-                    <div className="h-3 w-full bg-white/5">
-                      <div className="h-full bg-rose-500/75" style={{ width: "100%" }} />
-                    </div>
-                    <div className="h-3 w-full bg-white/5">
-                      <div
-                        className="h-full bg-emerald-400"
-                        style={{
-                          width: `${Math.max(4, Math.min(100, (stampede.hybridP99Ms / Math.max(1, stampede.naiveP99Ms)) * 100))}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
+          <Suspense fallback={<TabPanelSkeleton label="HYDRATING HYBRIDCACHE BENCHMARK LAB..." />}>
+            <HybridCacheLabTab
+              t={t}
+              concurrentReqs={concurrentReqs}
+              setConcurrentReqs={setConcurrentReqs}
+              originDbMs={originDbMs}
+              setOriginDbMs={setOriginDbMs}
+              stampede={stampede}
+            />
+          </Suspense>
         )}
 
         {/* TAB 4: ARCHITECTURE & CTO BRIEF */}
         {tab === "ADR" && (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <div className="space-y-3 border border-white/10 bg-[#0D1117] p-5 lg:col-span-7">
-              <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                <h2 className="font-mono text-xs font-bold uppercase text-amber-300">
-                  ADR-001 // DURABLE EXECUTION + OUTBOX + .NET 10 AOT SOURCE-GEN
-                </h2>
-                <button
-                  type="button"
-                  onClick={handleCopyCtoBrief}
-                  className="inline-flex items-center gap-1.5 border border-amber-400/50 bg-amber-500/15 px-2.5 py-1 font-mono text-[11px] text-amber-200 hover:bg-amber-500/25"
-                >
-                  {copiedCto ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copiedCto ? "COPIED BRIEF" : "COPY CTO BRIEF"}
-                </button>
-              </div>
-              <div className="space-y-3 text-sm leading-relaxed text-slate-300">
-                <p>
-                  <strong className="text-white">Problem:</strong> Classic microservices suffer from dual-write drift
-                  (DB commit succeeds while Kafka/RabbitMQ publish fails), duplicate debits when workers crash mid-flight,
-                  and cache stampedes hammering PostgreSQL during flash-sale traffic bursts.
-                </p>
-                <p>
-                  <strong className="text-white">Solution in Chronicle (.NET 10):</strong> Every settlement workflow writes
-                  append-only SHA-256 hash-chained activity events keyed by deterministic idempotency tokens. On SIGKILL,
-                  restarted workers replay committed steps in O(1) from the event log without re-invoking side effects.
-                  Non-retryable poison faults unwind committed steps in strict LIFO order and write compensating events to
-                  the Transactional Outbox in the same ACID transaction.
-                </p>
-                <p>
-                  <strong className="text-white">Browser Proof-of-Execution:</strong> Rather than faking SQL in JS arrays,
-                  this workbench boots real <code className="text-emerald-300">@electric-sql/pglite</code> (PostgreSQL 17
-                  compiled to WebAssembly) so engineering leaders can inspect live tables and run real{" "}
-                  <code className="text-amber-300">EXPLAIN ANALYZE</code> plans directly in the browser.
-                </p>
-              </div>
-            </div>
+          <Suspense fallback={<TabPanelSkeleton label="HYDRATING ARCHITECTURE DOSSIER..." />}>
+            <ArchitectureAdrTab
+              t={t}
+              copiedCto={copiedCto}
+              exportedAudit={exportedAudit}
+              onCopyCtoBrief={handleCopyCtoBrief}
+              onExportAuditJson={handleExportAuditJson}
+            />
+          </Suspense>
+        )}
 
-            <div className="border border-white/10 bg-[#0D1117] p-5 lg:col-span-5">
-              <div className="mb-2 border-b border-white/10 pb-2 font-mono text-xs font-bold uppercase text-cyan-300">
-                .NET 10 NATIVE AOT SOURCE-GEN CACHE CONTRACT
-              </div>
-              <pre className="overflow-x-auto bg-[#06080B] p-3 font-mono text-[11px] leading-relaxed text-slate-200">
-{`[ImmutableObject(true)]
-public sealed record CachedAccountSnapshot(
-    string AccountId,
-    long BalanceCents,
-    int RowVersion,
-    long ComputedAtUtcTicks);
-
-[JsonSourceGenerationOptions(
-    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
-[JsonSerializable(typeof(CachedAccountSnapshot))]
-[JsonSerializable(typeof(SagaExecutionResult))]
-public sealed partial class ChronicleJsonContext
-    : JsonSerializerContext;`}
-              </pre>
-              <div className="mt-3 flex flex-wrap gap-2 font-mono text-[10px] text-slate-400">
-                <span className="inline-flex items-center gap-1 border border-white/10 px-2 py-1">
-                  <Activity className="h-3 w-3 text-emerald-400" /> .NET 10 xUnit + Vitest CI
-                </span>
-                <a
-                  href="https://github.com/tvt987/chronicle-durable-engine"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="border border-amber-400/40 bg-amber-500/10 px-2 py-1 text-amber-300 hover:bg-amber-500/20"
-                >
-                  GITHUB MONOREPO
-                </a>
-                <a
-                  href="https://tvt987.github.io/"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="border border-white/15 px-2 py-1 text-slate-300 hover:text-white"
-                >
-                  PORTFOLIO HUB
-                </a>
-              </div>
-            </div>
-          </div>
+        {/* TAB 5: DURABLE TIMERS & FENCING GUARD */}
+        {tab === "TIMERS_FENCING" && (
+          <Suspense fallback={<TabPanelSkeleton label="HYDRATING TIMER WHEEL & FENCING GUARD..." />}>
+            <TimersFencingTab
+              t={t}
+              cronExpr={cronExpr}
+              setCronExpr={setCronExpr}
+              misfirePolicy={misfirePolicy}
+              setMisfirePolicy={setMisfirePolicy}
+              outageMinutes={outageMinutes}
+              setOutageMinutes={setOutageMinutes}
+              simulateSigkill={simulateSigkill}
+              setSimulateSigkill={setSimulateSigkill}
+              timerResult={timerResult}
+              timerError={timerError}
+              onRunTimerReplay={handleRunTimerReplay}
+              partitionKey={PARTITION_KEY}
+              fencingResult={fencingResult}
+              onAcquireApac={handleAcquireApac}
+              onFailoverUsEast={handleFailoverUsEast}
+              onFireZombieAttack={handleFireZombieAttack}
+              onValidLeaderCommit={handleValidLeaderCommit}
+              onResetFencing={handleResetFencing}
+              exportedAudit={exportedAudit}
+              onExportAuditJson={handleExportAuditJson}
+            />
+          </Suspense>
         )}
       </main>
     </div>

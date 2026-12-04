@@ -1,0 +1,500 @@
+openapi: 3.1.0
+info:
+  title: Chronicle Durable Execution Engine API
+  version: 3.0.0
+  summary: .NET 10 Native-AOT Durable Execution Kernel, Hashed Timing Wheel, HybridCache Stampede Shield & Epoch Fencing Guard
+  description: >
+    Production reference HTTP API for Chronicle v3.0. Provides deterministic crash-replay Saga workflows,
+    SHA-256 hash-chained immutable event logs, atomic transactional outbox dispatch, .NET 10 HybridCache
+    single-flight stampede benchmarking, durable cron/timer wheel scheduling with misfire catch-up policies
+    (SKIP, FIRE_ONCE, CATCH_UP), and cross-region active-active monotonic epoch fencing-token split-brain guards.
+  contact:
+    name: Truong Van Tinh
+    url: https://github.com/tvt987/chronicle-durable-engine
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:5090
+    description: Local .NET 10 Chronicle Kernel
+tags:
+  - name: Health
+    description: Kernel liveness and hash-chain integrity probes
+  - name: Workflows
+    description: Deterministic Saga execution, crash-replay, and SHA-256 event log inspection
+  - name: Outbox
+    description: Transactional Outbox inspection and broker relay dispatch
+  - name: HybridCache
+    description: .NET 10 HybridCache single-flight stampede coalescing benchmark
+  - name: Timers
+    description: Durable Hashed Timing Wheel, cron misfire policies, and SIGKILL sleep checkpoints
+  - name: ClusterFencing
+    description: Cross-region active-active replication and monotonic epoch fencing-token split-brain guard
+paths:
+  /health:
+    get:
+      tags: [Health]
+      operationId: getKernelHealth
+      summary: Inspect .NET 10 kernel liveness, event count, pending outbox, and SHA-256 chain status
+      responses:
+        "200":
+          description: Kernel healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatusResponse"
+
+  /api/v1/workflows/execute:
+    post:
+      tags: [Workflows]
+      operationId: executeOrReplayWorkflow
+      summary: Execute or deterministically replay a 6-step durable financial settlement Saga
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementRequest"
+      responses:
+        "200":
+          description: Workflow execution, crash checkpoint, replay, or LIFO compensation result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SagaExecutionResult"
+        "400":
+          description: Invalid settlement workflow request
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /api/v1/workflows/{workflowId}/events:
+    get:
+      tags: [Workflows]
+      operationId: getWorkflowEvents
+      summary: Retrieve SHA-256 hash-chained immutable events for a workflow ID
+      parameters:
+        - name: workflowId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Ordered list of workflow events
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WorkflowEvent"
+
+  /api/v1/outbox:
+    get:
+      tags: [Outbox]
+      operationId: listOutboxMessages
+      summary: List transactional outbox records across all workflows
+      responses:
+        "200":
+          description: Outbox records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OutboxMessage"
+
+  /api/v1/outbox/dispatch:
+    post:
+      tags: [Outbox]
+      operationId: dispatchPendingOutbox
+      summary: Relay all pending transactional outbox messages to downstream message broker
+      responses:
+        "200":
+          description: Dispatch count summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutboxDispatchResponse"
+
+  /api/v1/hybrid-cache/benchmark:
+    post:
+      tags: [HybridCache]
+      operationId: runHybridCacheStampedeBenchmark
+      summary: Benchmark naive cache stampede vs .NET 10 HybridCache single-flight coalescing
+      parameters:
+        - name: concurrency
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 8
+            maximum: 512
+            default: 128
+      responses:
+        "200":
+          description: Head-to-head stampede reduction metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StampedeBenchmarkResult"
+
+  /api/v1/timers/schedule-replay:
+    post:
+      tags: [Timers]
+      operationId: scheduleAndReplayDurableTimer
+      summary: Schedule or replay durable workflow timers and cron misfire catch-up policies across SIGKILLs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TimerScheduleReplayRequest"
+      responses:
+        "200":
+          description: Deterministic timer wheel & misfire replay outcome
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimerScheduleReplayResult"
+        "400":
+          description: Invalid cron expression or timer wheel parameters
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /api/v1/timers/{workflowId}:
+    get:
+      tags: [Timers]
+      operationId: getWorkflowTimerCheckpoints
+      summary: Retrieve durable sleep/cron checkpoints persisted for a workflow
+      parameters:
+        - name: workflowId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of durable timer checkpoints
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TimerCheckpointState"
+
+  /api/v1/cluster/fencing-guard:
+    post:
+      tags: [ClusterFencing]
+      operationId: evaluateFencingGuard
+      summary: Acquire monotonic epoch leases, commit fenced ledger mutations, or simulate split-brain zombie attacks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FencingGuardRequest"
+      responses:
+        "200":
+          description: Lease granted/renewed or fenced ledger commit accepted across active-active quorum
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FencingGuardResult"
+        "400":
+          description: Invalid partition key, worker ID, or fencing token parameters
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: Split-brain guard rejected stale zombie fencing token (STALE_FENCING_TOKEN) or contested active lease
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FencingGuardResult"
+
+  /api/v1/cluster/partitions/{partitionKey}:
+    get:
+      tags: [ClusterFencing]
+      operationId: getPartitionFencingState
+      summary: Inspect current epoch, active leader lease, rejection counter, and multi-region replication state
+      parameters:
+        - name: partitionKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Current partition fencing state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartitionFencingState"
+        "404":
+          description: Partition has no recorded lease state
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+components:
+  schemas:
+    MisfirePolicy:
+      type: string
+      enum: [SKIP, FIRE_ONCE, CATCH_UP]
+    TimerOutcome:
+      type: string
+      enum: [Scheduled, Sleeping, Fired, SkippedMisfire, ReplayedFromCheckpoint]
+    FencingAction:
+      type: string
+      enum: [ACQUIRE_LEASE, COMMIT_LEDGER, SIMULATE_SPLIT_BRAIN]
+    HealthStatusResponse:
+      type: object
+      required: [service, runtime, aotSourceGenEnabled, totalEvents, pendingOutbox, eventChainIntact, version]
+      properties:
+        service: { type: string }
+        runtime: { type: string }
+        aotSourceGenEnabled: { type: boolean }
+        totalEvents: { type: integer }
+        pendingOutbox: { type: integer }
+        eventChainIntact: { type: boolean }
+        version: { type: string }
+    SettlementRequest:
+      type: object
+      required: [workflowId, accountId, merchantId, amountCents]
+      properties:
+        workflowId: { type: string }
+        accountId: { type: string }
+        merchantId: { type: string }
+        amountCents: { type: integer, format: int64, minimum: 1 }
+        crashAtStep: { type: [integer, "null"] }
+        poisonFaultAtStep: { type: [integer, "null"] }
+    WorkflowEvent:
+      type: object
+      required: [sequenceId, workflowId, eventType, stepName, status, idempotencyKey, payloadJson, prevHash, sha256Hash, utcTicks]
+      properties:
+        sequenceId: { type: integer, format: int64 }
+        workflowId: { type: string }
+        eventType: { type: string }
+        stepName: { type: string }
+        status: { type: string }
+        idempotencyKey: { type: string }
+        payloadJson: { type: string }
+        prevHash: { type: string }
+        sha256Hash: { type: string }
+        utcTicks: { type: integer, format: int64 }
+    OutboxMessage:
+      type: object
+      required: [messageId, aggregateId, topic, payloadJson, state, attempts, createdUtcTicks]
+      properties:
+        messageId: { type: string }
+        aggregateId: { type: string }
+        topic: { type: string }
+        payloadJson: { type: string }
+        state: { type: integer }
+        attempts: { type: integer }
+        lastError: { type: [string, "null"] }
+        createdUtcTicks: { type: integer, format: int64 }
+        dispatchedUtcTicks: { type: [integer, "null"], format: int64 }
+    OutboxDispatchResponse:
+      type: object
+      required: [dispatched]
+      properties:
+        dispatched: { type: integer }
+    SagaExecutionResult:
+      type: object
+      required: [workflowId, finalStatus, stepsExecutedLive, stepsReplayedFromLog, compensationsExecuted, sideEffectCount, hashChainValid, finalBalanceCents, finalReservedCents, events, outboxMessages]
+      properties:
+        workflowId: { type: string }
+        finalStatus: { type: integer }
+        stepsExecutedLive: { type: integer }
+        stepsReplayedFromLog: { type: integer }
+        compensationsExecuted: { type: integer }
+        sideEffectCount: { type: integer }
+        hashChainValid: { type: boolean }
+        finalBalanceCents: { type: integer, format: int64 }
+        finalReservedCents: { type: integer, format: int64 }
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowEvent"
+        outboxMessages:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutboxMessage"
+    StampedeBenchmarkResult:
+      type: object
+      required: [concurrentRequests, naiveDbHits, hybridCacheDbHits, coalescedRequests, naiveP99Ms, hybridP99Ms, estimatedBytesSaved]
+      properties:
+        concurrentRequests: { type: integer }
+        naiveDbHits: { type: integer }
+        hybridCacheDbHits: { type: integer }
+        coalescedRequests: { type: integer }
+        naiveP99Ms: { type: number }
+        hybridP99Ms: { type: number }
+        estimatedBytesSaved: { type: integer, format: int64 }
+    TimerScheduleReplayRequest:
+      type: object
+      required: [workflowId, timerId]
+      properties:
+        workflowId: { type: string }
+        timerId: { type: string }
+        cronExpression: { type: [string, "null"], example: "*/5 * * * *" }
+        misfirePolicy:
+          $ref: "#/components/schemas/MisfirePolicy"
+        scheduledAtUnixSeconds: { type: integer, format: int64 }
+        sleepDurationSeconds: { type: integer, format: int64, minimum: 0 }
+        outageDurationSeconds: { type: integer, format: int64, minimum: 0 }
+        currentTimeUnixSeconds: { type: [integer, "null"], format: int64 }
+        simulateSigkillDuringSleep: { type: boolean }
+        wheelSlots: { type: integer, minimum: 4, maximum: 512 }
+        maxCatchUpFires: { type: integer, minimum: 1, maximum: 1024 }
+    TimerWheelOccurrence:
+      type: object
+      required: [occurrenceIndex, scheduledUnixSeconds, wheelSlot, wheelRound, outcome, idempotencyKey]
+      properties:
+        occurrenceIndex: { type: integer }
+        scheduledUnixSeconds: { type: integer, format: int64 }
+        wheelSlot: { type: integer }
+        wheelRound: { type: integer }
+        outcome:
+          $ref: "#/components/schemas/TimerOutcome"
+        idempotencyKey: { type: string }
+    TimerCheckpointState:
+      type: object
+      required: [workflowId, timerId, scheduledAtUnixSeconds, fireAtUnixSeconds, wheelSlot, wheelRound, fired]
+      properties:
+        workflowId: { type: string }
+        timerId: { type: string }
+        cronExpression: { type: [string, "null"] }
+        scheduledAtUnixSeconds: { type: integer, format: int64 }
+        fireAtUnixSeconds: { type: integer, format: int64 }
+        wheelSlot: { type: integer }
+        wheelRound: { type: integer }
+        fired: { type: boolean }
+        firedAtUnixSeconds: { type: [integer, "null"], format: int64 }
+    TimerScheduleReplayResult:
+      type: object
+      required: [workflowId, timerId, misfirePolicy, wheelSlots, evaluatedAtUnixSeconds, checkpointPreservedAcrossSigkill, dueOccurrencesCount, firedCount, skippedCount, replayedFromCheckpointCount, duplicateFiresPrevented, remainingSleepSeconds, nextFireUnixSeconds, occurrences, hashChainValid, events]
+      properties:
+        workflowId: { type: string }
+        timerId: { type: string }
+        cronExpression: { type: [string, "null"] }
+        misfirePolicy:
+          $ref: "#/components/schemas/MisfirePolicy"
+        wheelSlots: { type: integer }
+        evaluatedAtUnixSeconds: { type: integer, format: int64 }
+        checkpointPreservedAcrossSigkill: { type: boolean }
+        dueOccurrencesCount: { type: integer }
+        firedCount: { type: integer }
+        skippedCount: { type: integer }
+        replayedFromCheckpointCount: { type: integer }
+        duplicateFiresPrevented: { type: integer }
+        remainingSleepSeconds: { type: integer, format: int64 }
+        nextFireUnixSeconds: { type: integer, format: int64 }
+        occurrences:
+          type: array
+          items:
+            $ref: "#/components/schemas/TimerWheelOccurrence"
+        hashChainValid: { type: boolean }
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowEvent"
+    RegionReplicationStatus:
+      type: object
+      required: [region, replicatedEpoch, lagMs, inQuorum, role]
+      properties:
+        region: { type: string }
+        replicatedEpoch: { type: integer, format: int64 }
+        lagMs: { type: integer }
+        inQuorum: { type: boolean }
+        role: { type: string }
+    FencingLeaseTimelineEntry:
+      type: object
+      required: [timestampUnixMs, workerId, region, epochToken, eventKind, outcome, detail]
+      properties:
+        timestampUnixMs: { type: integer, format: int64 }
+        workerId: { type: string }
+        region: { type: string }
+        epochToken: { type: integer, format: int64 }
+        eventKind: { type: string }
+        outcome: { type: string }
+        detail: { type: string }
+    PartitionFencingState:
+      type: object
+      required: [partitionKey, currentEpoch, highestCommittedToken, leaseGrantedAtUnixMs, leaseExpiresAtUnixMs, totalCommitsAccepted, zombieCommitsRejected, committedDeltaCents, regions]
+      properties:
+        partitionKey: { type: string }
+        currentEpoch: { type: integer, format: int64 }
+        highestCommittedToken: { type: integer, format: int64 }
+        leaderWorkerId: { type: [string, "null"] }
+        leaderRegion: { type: [string, "null"] }
+        leaseGrantedAtUnixMs: { type: integer, format: int64 }
+        leaseExpiresAtUnixMs: { type: integer, format: int64 }
+        totalCommitsAccepted: { type: integer }
+        zombieCommitsRejected: { type: integer }
+        committedDeltaCents: { type: integer, format: int64 }
+        regions:
+          type: array
+          items:
+            $ref: "#/components/schemas/RegionReplicationStatus"
+    FencingGuardRequest:
+      type: object
+      required: [partitionKey, workerId]
+      properties:
+        partitionKey: { type: string }
+        workerId: { type: string }
+        region: { type: string, default: "us-east-1" }
+        action:
+          $ref: "#/components/schemas/FencingAction"
+        fencingToken: { type: [integer, "null"], format: int64 }
+        idempotencyKey: { type: [string, "null"] }
+        amountCents: { type: integer, format: int64, minimum: 0 }
+        leaseTtlMs: { type: integer, format: int64, minimum: 1 }
+        nowUnixMs: { type: [integer, "null"], format: int64 }
+        zombieWorkerId: { type: [string, "null"] }
+        zombieRegion: { type: [string, "null"] }
+    FencingGuardResult:
+      type: object
+      required: [partitionKey, action, accepted, httpStatus, message, submittedToken, currentEpoch, highestCommittedToken, quorumSatisfied, zombieCommitsRejected, committedDeltaCents, hashChainValid, regionReplicationStates, leaseTimeline, events]
+      properties:
+        partitionKey: { type: string }
+        action:
+          $ref: "#/components/schemas/FencingAction"
+        accepted: { type: boolean }
+        httpStatus: { type: integer }
+        errorCode: { type: [string, "null"], example: "STALE_FENCING_TOKEN" }
+        message: { type: string }
+        submittedToken: { type: integer, format: int64 }
+        currentEpoch: { type: integer, format: int64 }
+        highestCommittedToken: { type: integer, format: int64 }
+        activeLeaderWorkerId: { type: [string, "null"] }
+        activeLeaderRegion: { type: [string, "null"] }
+        quorumSatisfied: { type: boolean }
+        zombieCommitsRejected: { type: integer }
+        committedDeltaCents: { type: integer, format: int64 }
+        hashChainValid: { type: boolean }
+        regionReplicationStates:
+          type: array
+          items:
+            $ref: "#/components/schemas/RegionReplicationStatus"
+        leaseTimeline:
+          type: array
+          items:
+            $ref: "#/components/schemas/FencingLeaseTimelineEntry"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowEvent"
+    ProblemDetails:
+      type: object
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }

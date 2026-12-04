@@ -7,6 +7,7 @@ interface DurablePipeline3DProps {
   workflowStatus: WorkflowStatus;
   outboxCount: number;
   cameraPreset: "ISO" | "TOP" | "VAULT";
+  hudBadge?: string;
 }
 
 const STATE_COLORS: Record<StepVisualState, number> = {
@@ -24,6 +25,7 @@ export const DurablePipeline3D: React.FC<DurablePipeline3DProps> = ({
   workflowStatus,
   outboxCount,
   cameraPreset,
+  hudBadge = "3D DURABLE DAG // 6 STAGES + PGLITE OUTBOX VAULT",
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef({ stepStates, workflowStatus, outboxCount, cameraPreset });
@@ -283,13 +285,13 @@ export const DurablePipeline3D: React.FC<DurablePipeline3DProps> = ({
       <div ref={hostRef} className="h-full w-full" />
       <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap gap-2 font-mono text-[10px] uppercase tracking-wider">
         <span className="border border-white/15 bg-[#080A0D]/85 px-2 py-1 text-slate-300">
-          3D DURABLE DAG // 6 STAGES + PGLITE OUTBOX VAULT
+          {hudBadge}
         </span>
         <span className="border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-amber-300">
           STATUS: {workflowStatus}
         </span>
       </div>
-      <div className="pointer-events-none absolute bottom-2 left-3 right-3 grid grid-cols-6 gap-1 font-mono text-[9px] text-slate-400">
+      <div className="pointer-events-none absolute bottom-2 left-3 right-3 grid grid-cols-3 gap-1 font-mono text-[9px] text-slate-400 sm:grid-cols-6">
         {SAGA_STEPS.map((s, idx) => {
           const st = stepStates[s] ?? "pending";
           return (
@@ -305,3 +307,5 @@ export const DurablePipeline3D: React.FC<DurablePipeline3DProps> = ({
     </div>
   );
 };
+
+export default DurablePipeline3D;
