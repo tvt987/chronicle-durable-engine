@@ -351,12 +351,12 @@ const TimersFencingTab: React.FC<TimersFencingTabProps> = ({
                   return (
                     <g key={`${ev.timestampUnixMs}-${idx}`}>
                       {isBlocked && (
-                        <circle cx={x} cy={y} r="15" fill="#EF4444" fillOpacity="0.18" stroke="#EF4444" strokeWidth="1" />
+                        <circle cx={x} cy={y} r="12" fill="#EF4444" fillOpacity="0.18" stroke="#EF4444" strokeWidth="1" />
                       )}
-                      <circle cx={x} cy={y} r="7" fill={fill} stroke="#080A0D" strokeWidth="2" />
+                      <circle cx={x} cy={y} r="6.5" fill={fill} stroke="#080A0D" strokeWidth="2" />
                       <text
                         x={x}
-                        y={y - 12}
+                        y={isBlocked ? y - 16 : y - 12}
                         textAnchor="middle"
                         fill={fill}
                         fontSize="9"

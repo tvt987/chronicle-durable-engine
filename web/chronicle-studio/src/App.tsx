@@ -594,12 +594,12 @@ export default function App() {
         </section>
 
         {/* Status Console Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border border-amber-500/30 bg-amber-500/5 px-3.5 py-2 font-mono text-xs text-amber-200">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <Terminal className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-            <span className="break-words">{statusLog}</span>
+        <div className="flex flex-col gap-2.5 border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 font-mono text-xs text-amber-200 md:flex-row md:items-center md:justify-between">
+          <div className="flex min-w-0 flex-1 items-start gap-2 md:items-center">
+            <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400 md:mt-0" />
+            <span className="min-w-0 break-words leading-relaxed">{statusLog}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleExportAuditJson}
