@@ -166,6 +166,15 @@ export interface TranslationPack {
     httpRejectedBanner: string;
     httpAcceptedBanner: string;
   };
+  shortcuts: {
+    title: string;
+    tabsLabel: string;
+    playPauseLabel: string;
+    resetCamLabel: string;
+    langLabel: string;
+    legendLabel: string;
+    closeBtn: string;
+  };
 }
 
 export const TRANSLATIONS: Record<Lang, TranslationPack> = {
@@ -345,6 +354,15 @@ export const TRANSLATIONS: Record<Lang, TranslationPack> = {
       httpRejectedBanner: "HTTP 409 CONFLICT // STALE_FENCING_TOKEN — ZOMBIE MUTATION BLOCKED (0 DUPLICATE DEBITS)",
       httpAcceptedBanner: "HTTP 200 OK // MONOTONIC FENCING GUARD ACCEPTED",
     },
+    shortcuts: {
+      title: "STUDIO KEYBOARD SHORTCUTS",
+      tabsLabel: "Switch Tabs",
+      playPauseLabel: "Play / Pause 3D",
+      resetCamLabel: "Reset Camera",
+      langLabel: "Toggle EN / VI",
+      legendLabel: "Shortcut Legend",
+      closeBtn: "ESC",
+    },
   },
   VI: {
     brandTitle: "CHRONICLE v3.0 // ĐỘNG CƠ THỰC THI BỀN VỮNG",
@@ -521,6 +539,15 @@ export const TRANSLATIONS: Record<Lang, TranslationPack> = {
       exportedDossier: "ĐÃ TẢI HỒ SƠ (KÝ SHA-256)",
       httpRejectedBanner: "HTTP 409 CONFLICT // STALE_FENCING_TOKEN — ĐÃ CHẶN GHI ĐÈ ZOMBIE (0 TRỪ TIỀN KÉP)",
       httpAcceptedBanner: "HTTP 200 OK // LÁ CHẮN FENCING CHẤP NHẬN GIAO DỊCH",
+    },
+    shortcuts: {
+      title: "PHÍM TẮT STUDIO PRO",
+      tabsLabel: "Chuyển Tab",
+      playPauseLabel: "Chạy / Dừng 3D",
+      resetCamLabel: "Đặt lại Camera",
+      langLabel: "Đổi EN / VI",
+      legendLabel: "Bảng phím tắt",
+      closeBtn: "ESC",
     },
   },
 };

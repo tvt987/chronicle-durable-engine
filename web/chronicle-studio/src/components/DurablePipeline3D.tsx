@@ -8,6 +8,9 @@ interface DurablePipeline3DProps {
   outboxCount: number;
   cameraPreset: "ISO" | "TOP" | "VAULT";
   hudBadge?: string;
+  paused?: boolean;
+  cameraResetTick?: number;
+  onTogglePause?: () => void;
 }
 
 const STATE_COLORS: Record<StepVisualState, number> = {
@@ -20,16 +23,34 @@ const STATE_COLORS: Record<StepVisualState, number> = {
   compensated: 0xf59e0b,
 };
 
+function disposeMaterialAndTextures(mat: THREE.Material): void {
+  for (const value of Object.values(mat)) {
+    if (
+      value &&
+      typeof value === "object" &&
+      "isTexture" in value &&
+      typeof (value as THREE.Texture).dispose === "function"
+    ) {
+      (value as THREE.Texture).dispose();
+    }
+  }
+  mat.dispose();
+}
+
 export const DurablePipeline3D: React.FC<DurablePipeline3DProps> = ({
   stepStates,
   workflowStatus,
   outboxCount,
   cameraPreset,
   hudBadge = "3D DURABLE DAG // 6 STAGES + PGLITE OUTBOX VAULT",
+  paused = false,
+  cameraResetTick = 0,
+  onTogglePause,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const stateRef = useRef({ stepStates, workflowStatus, outboxCount, cameraPreset });
-  stateRef.current = { stepStates, workflowStatus, outboxCount, cameraPreset };
+  const fpsTextRef = useRef<HTMLSpanElement | null>(null);
+  const stateRef = useRef({ stepStates, workflowStatus, outboxCount, cameraPreset, paused, cameraResetTick });
+  stateRef.current = { stepStates, workflowStatus, outboxCount, cameraPreset, paused, cameraResetTick };
   const [webglFailed, setWebglFailed] = useState(false);
 
   useEffect(() => {
@@ -102,9 +123,12 @@ export const DurablePipeline3D: React.FC<DurablePipeline3DProps> = ({
       scene.add(mesh);
       monolithMeshes.push(mesh);
 
-      // Crown wireframe frame
+      // Crown wireframe frame (dispose temporary BoxGeometry immediately)
+      const edgeSourceGeo = new THREE.BoxGeometry(1.36, 1.84, 1.36);
+      const edgeGeo = new THREE.EdgesGeometry(edgeSourceGeo);
+      edgeSourceGeo.dispose();
       const edges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.BoxGeometry(1.36, 1.84, 1.36)),
+        edgeGeo,
         new THREE.LineBasicMaterial({ color: 0x475569, transparent: true, opacity: 0.65 })
       );
       edges.position.copy(mesh.position);
@@ -175,9 +199,28 @@ export const DurablePipeline3D: React.FC<DurablePipeline3DProps> = ({
     }
 
     let rafId = 0;
-    const clock = new THREE.Clock();
+    let disposed = false;
+    let isTabVisible = !document.hidden;
+    let isInViewport = true;
+    let lastTime = performance.now();
+    let elapsed = 0;
+    let lastResetTick = stateRef.current.cameraResetTick;
+    let fpsWindowStart = lastTime;
+    let fpsFrameCount = 0;
+
+    const reducedMotionQuery =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    let reducedMotion = reducedMotionQuery?.matches ?? false;
+    const onMotionChange = (e: MediaQueryListEvent) => {
+      reducedMotion = e.matches;
+    };
+    reducedMotionQuery?.addEventListener?.("change", onMotionChange);
+
     const targetCamPos = new THREE.Vector3();
-    const targetLook = new THREE.Vector3();
+    const targetLook = new THREE.Vector3(0, -0.1, 0.25);
+    const currentLook = new THREE.Vector3(0, 0.2, 0);
 
     const onResize = () => {
       if (!container) return;
@@ -185,16 +228,42 @@ export const DurablePipeline3D: React.FC<DurablePipeline3DProps> = ({
       const h = container.clientHeight || 340;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(w, h);
     };
     window.addEventListener("resize", onResize);
 
     const animate = () => {
+      if (disposed || !isTabVisible || !isInViewport) {
+        rafId = 0;
+        return;
+      }
       rafId = requestAnimationFrame(animate);
-      const t = clock.getElapsedTime();
-      const { stepStates: ss, workflowStatus: ws, outboxCount: ob, cameraPreset: cp } = stateRef.current;
 
-      // Camera smooth lerp
+      const now = performance.now();
+      const dt = Math.min(Math.max((now - lastTime) / 1000, 0), 0.05);
+      lastTime = now;
+
+      const {
+        stepStates: ss,
+        workflowStatus: ws,
+        outboxCount: ob,
+        cameraPreset: cp,
+        paused: isPaused,
+        cameraResetTick: resetTick,
+      } = stateRef.current;
+
+      if (resetTick !== lastResetTick) {
+        lastResetTick = resetTick;
+        elapsed = 0;
+      }
+
+      const simDt = isPaused || reducedMotion ? 0 : dt;
+      elapsed += simDt;
+      const t = elapsed;
+
+      // Frame-rate independent smooth exponential camera lerp
+      const camAlpha = 1 - Math.exp(-5.5 * dt);
       if (cp === "TOP") {
         targetCamPos.set(0, 11.5, 2.2);
         targetLook.set(0, -0.2, 0.3);
@@ -202,34 +271,38 @@ export const DurablePipeline3D: React.FC<DurablePipeline3DProps> = ({
         targetCamPos.set(vaultX + 1.8, 3.2, 6.2);
         targetLook.set(vaultX - 0.5, -0.5, 1.3);
       } else {
-        targetCamPos.set(Math.sin(t * 0.18) * 1.4, 5.1, 10.8);
+        targetCamPos.set(reducedMotion ? 0 : Math.sin(t * 0.18) * 1.4, 5.1, 10.8);
         targetLook.set(0, -0.1, 0.25);
       }
-      camera.position.lerp(targetCamPos, 0.06);
-      camera.lookAt(targetLook);
+      camera.position.lerp(targetCamPos, camAlpha);
+      currentLook.lerp(targetLook, camAlpha);
+      camera.lookAt(currentLook);
 
       let activeIdx = 0;
       SAGA_STEPS.forEach((stepName, idx) => {
         const st = ss[stepName] ?? "pending";
         const col = STATE_COLORS[st];
         monolithMats[idx].emissive.setHex(col);
-        monolithMats[idx].emissiveIntensity = st === "pending" ? 0.18 : st === "crashed" || st === "faulted" ? 1.25 : 0.65;
+        monolithMats[idx].emissiveIntensity =
+          st === "pending" ? 0.18 : st === "crashed" || st === "faulted" ? 1.25 : 0.65;
         ringMats[idx].color.setHex(col);
         const lift = st === "committed" || st === "replayed" ? 0.14 : st === "compensated" ? -0.1 : 0;
-        monolithMeshes[idx].position.y = -0.25 + lift + Math.sin(t * 2.2 + idx * 0.7) * 0.04;
+        const bob = reducedMotion ? 0 : Math.sin(t * 2.2 + idx * 0.7) * 0.04;
+        monolithMeshes[idx].position.y = -0.25 + lift + bob;
         if (st !== "pending") activeIdx = idx;
       });
 
-      // Worker orb tracks active step
+      // Worker orb tracks active step with frame-rate independent damping
+      const orbAlpha = 1 - Math.exp(-7.0 * dt);
       const targetOrbX = startX + activeIdx * spacing;
-      workerOrb.position.x += (targetOrbX - workerOrb.position.x) * 0.1;
-      workerOrb.position.y = 1.4 + Math.sin(t * 3.1) * 0.14;
+      workerOrb.position.x += (targetOrbX - workerOrb.position.x) * orbAlpha;
+      workerOrb.position.y = 1.4 + (reducedMotion ? 0 : Math.sin(t * 3.1) * 0.14);
       workerOrb.rotation.y = t * 1.4;
       workerOrb.rotation.x = t * 0.8;
 
       if (ws === "CRASHED") {
         workerMat.emissive.setHex(0xef4444);
-        workerOrb.scale.setScalar(0.75 + Math.abs(Math.sin(t * 14)) * 0.45);
+        workerOrb.scale.setScalar(reducedMotion ? 1.0 : 0.75 + Math.abs(Math.sin(t * 14)) * 0.45);
         pulseMat.color.setHex(0xef4444);
       } else if (ws === "COMPENSATED" || ws === "COMPENSATING") {
         workerMat.emissive.setHex(0xf59e0b);
@@ -246,14 +319,14 @@ export const DurablePipeline3D: React.FC<DurablePipeline3DProps> = ({
       }
 
       // Vault pulse intensity scales with Outbox messages
-      vaultMat.emissiveIntensity = ob > 0 ? 0.55 + Math.sin(t * 4) * 0.25 : 0.2;
+      vaultMat.emissiveIntensity = ob > 0 ? 0.55 + (reducedMotion ? 0.15 : Math.sin(t * 4) * 0.25) : 0.2;
       vaultMesh.rotation.y = t * 0.5;
 
       // Data pulses flow forward on commit/replay or REVERSE on LIFO compensation
       const totalSpan = (SAGA_STEPS.length - 1) * spacing;
       const reverse = ws === "COMPENSATED" || ws === "COMPENSATING";
       pulses.forEach((p, idx) => {
-        const frac = ((t * 0.35 + idx / pulseCount) % 1 + 1) % 1;
+        const frac = (((t * 0.35 + idx / pulseCount) % 1) + 1) % 1;
         const dirFrac = reverse ? 1 - frac : frac;
         p.position.x = startX + dirFrac * totalSpan;
         p.position.y = -0.25 + Math.sin(dirFrac * Math.PI * 6 + t * 3) * 0.08;
@@ -262,12 +335,81 @@ export const DurablePipeline3D: React.FC<DurablePipeline3DProps> = ({
       });
 
       renderer.render(scene, camera);
+
+      // Throttled 500ms FPS / Frame-Time telemetry pill update (zero 60Hz React re-renders)
+      fpsFrameCount += 1;
+      const windowMs = now - fpsWindowStart;
+      if (windowMs >= 500) {
+        const fps = Math.round((fpsFrameCount * 1000) / windowMs);
+        const frameMs = windowMs / Math.max(1, fpsFrameCount);
+        if (fpsTextRef.current) {
+          fpsTextRef.current.textContent = isPaused
+            ? `PAUSED | ${frameMs.toFixed(1)} ms`
+            : `${fps} FPS | ${frameMs.toFixed(1)} ms`;
+        }
+        fpsWindowStart = now;
+        fpsFrameCount = 0;
+      }
     };
-    animate();
+
+    const syncLoopState = () => {
+      const shouldRun = isTabVisible && isInViewport && !disposed;
+      if (shouldRun && !rafId) {
+        lastTime = performance.now();
+        fpsWindowStart = lastTime;
+        fpsFrameCount = 0;
+        rafId = requestAnimationFrame(animate);
+      } else if (!shouldRun && rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const onVisibilityChange = () => {
+      isTabVisible = !document.hidden;
+      syncLoopState();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    let observer: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          isInViewport = entry.isIntersecting;
+          syncLoopState();
+        },
+        { threshold: 0.05 }
+      );
+      observer.observe(container);
+    }
+
+    syncLoopState();
 
     return () => {
-      cancelAnimationFrame(rafId);
+      disposed = true;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      observer?.disconnect();
       window.removeEventListener("resize", onResize);
+      reducedMotionQuery?.removeEventListener?.("change", onMotionChange);
+      scene.traverse((obj) => {
+        const renderable = obj as THREE.Mesh | THREE.Line | THREE.Points;
+        if (renderable.geometry && typeof renderable.geometry.dispose === "function") {
+          renderable.geometry.dispose();
+        }
+        const mat = renderable.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) {
+          mat.forEach(disposeMaterialAndTextures);
+        } else if (mat) {
+          disposeMaterialAndTextures(mat);
+        }
+      });
+      scene.clear();
       renderer.dispose();
     };
   }, []);
@@ -283,13 +425,29 @@ export const DurablePipeline3D: React.FC<DurablePipeline3DProps> = ({
   return (
     <div className="relative h-[320px] w-full overflow-hidden border border-white/10 bg-[#080A0D]">
       <div ref={hostRef} className="h-full w-full" />
-      <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap gap-2 font-mono text-[10px] uppercase tracking-wider">
-        <span className="border border-white/15 bg-[#080A0D]/85 px-2 py-1 text-slate-300">
-          {hudBadge}
-        </span>
-        <span className="border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-amber-300">
-          STATUS: {workflowStatus}
-        </span>
+      <div className="pointer-events-none absolute left-3 right-3 top-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider">
+        <div className="flex flex-wrap gap-2">
+          <span className="border border-white/15 bg-[#080A0D]/85 px-2 py-1 text-slate-300">
+            {hudBadge}
+          </span>
+          <span className="border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-amber-300">
+            STATUS: {workflowStatus}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={onTogglePause}
+          data-testid="fps-telemetry-pill"
+          title="Toggle 3D Stage (Space)"
+          className={`pointer-events-auto inline-flex items-center gap-1.5 border px-2 py-1 backdrop-blur-sm studio-transition ${
+            paused
+              ? "border-amber-400/50 bg-amber-500/15 text-amber-200"
+              : "border-emerald-500/35 bg-[#080A0D]/85 text-emerald-300 hover:border-emerald-400/70"
+          }`}
+        >
+          <span className={`h-1.5 w-1.5 rounded-full ${paused ? "bg-amber-400" : "bg-emerald-400"}`} />
+          <span ref={fpsTextRef}>{paused ? "PAUSED | 0.0 ms" : "60 FPS | 16.7 ms"}</span>
+        </button>
       </div>
       <div className="pointer-events-none absolute bottom-2 left-3 right-3 grid grid-cols-3 gap-1 font-mono text-[9px] text-slate-400 sm:grid-cols-6">
         {SAGA_STEPS.map((s, idx) => {

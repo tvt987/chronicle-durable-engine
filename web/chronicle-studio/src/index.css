@@ -4,6 +4,12 @@
   :root {
     --font-display: "Space Grotesk", system-ui, sans-serif;
     --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+    --ease-studio: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  html,
+  body {
+    overscroll-behavior: contain;
   }
 
   body {
@@ -13,12 +19,32 @@
     overflow-x: hidden;
   }
 
+  button,
+  a,
+  select,
+  input {
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
   code,
   pre,
   .font-mono {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums slashed-zero;
   }
+}
+
+.studio-transition {
+  transition:
+    color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
 }
 
 .hairline-grid {
@@ -36,4 +62,15 @@
     transparent 1px,
     transparent 3px
   );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

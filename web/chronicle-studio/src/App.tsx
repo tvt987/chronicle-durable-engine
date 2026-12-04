@@ -61,6 +61,9 @@ export default function App() {
   const [tab, setTab] = useState<ActiveTab>("SAGA");
   const [lang, setLang] = useState<Lang>("EN");
   const [cameraPreset, setCameraPreset] = useState<"ISO" | "TOP" | "VAULT">("ISO");
+  const [stagePaused, setStagePaused] = useState(false);
+  const [cameraResetTick, setCameraResetTick] = useState(0);
+  const [showShortcuts, setShowShortcuts] = useState(false);
 
   const [workflowId, setWorkflowId] = useState("WF-SETTLE-2026-01");
   const [accountId, setAccountId] = useState("ACC-CONCUNG-01");
@@ -443,6 +446,42 @@ export default function App() {
 
   const activeAccount = accounts.find((a) => a.accountId === accountId) ?? accounts[0];
 
+  useEffect(() => {
+    const TAB_ORDER: readonly ActiveTab[] = ["SAGA", "PGLITE", "HYBRIDCACHE", "ADR", "TIMERS_FENCING"];
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key >= "1" && e.key <= "5") {
+        const nextTab = TAB_ORDER[Number(e.key) - 1];
+        if (nextTab) setTab(nextTab);
+      } else if (e.code === "Space" || e.key === " ") {
+        e.preventDefault();
+        setStagePaused((p) => !p);
+      } else if (e.key === "r" || e.key === "R") {
+        setCameraPreset("ISO");
+        setCameraResetTick((c) => c + 1);
+      } else if (e.key === "l" || e.key === "L") {
+        setLang((prev) => (prev === "EN" ? "VI" : "EN"));
+      } else if (e.key === "?") {
+        setShowShortcuts((s) => !s);
+      } else if (e.key === "Escape") {
+        setShowShortcuts(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   return (
     <div className="min-h-screen bg-[#080A0D] text-[#E6E9EF] hairline-grid">
       {/* Top Architecture Ribbon */}
@@ -497,9 +536,23 @@ export default function App() {
               type="button"
               data-testid="lang-toggle-btn"
               onClick={() => setLang(lang === "EN" ? "VI" : "EN")}
-              className="border border-white/15 bg-white/5 px-2.5 py-1 text-slate-200 transition hover:border-amber-400/60 hover:text-amber-300"
+              className="border border-white/15 bg-white/5 px-2.5 py-1 text-slate-200 studio-transition hover:border-amber-400/60 hover:text-amber-300"
             >
               {lang === "EN" ? "VI" : "EN"}
+            </button>
+            <button
+              type="button"
+              data-testid="shortcuts-toggle-btn"
+              onClick={() => setShowShortcuts((s) => !s)}
+              aria-expanded={showShortcuts}
+              title={t.shortcuts.legendLabel}
+              className={`border px-2 py-1 studio-transition ${
+                showShortcuts
+                  ? "border-amber-400 bg-amber-500/15 text-amber-300"
+                  : "border-white/15 bg-white/5 text-slate-300 hover:border-amber-400/60 hover:text-amber-300"
+              }`}
+            >
+              ?
             </button>
           </div>
         </div>
@@ -651,6 +704,9 @@ export default function App() {
                     outboxCount={outbox.length}
                     cameraPreset={cameraPreset}
                     hudBadge={t.saga.stageHudBadge}
+                    paused={stagePaused}
+                    cameraResetTick={cameraResetTick}
+                    onTogglePause={() => setStagePaused((p) => !p)}
                   />
                 </Suspense>
               </div>
@@ -773,7 +829,7 @@ export default function App() {
             </div>
 
             {/* Event Log & Outbox Split Tables */}
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <div className="cv-auto grid grid-cols-1 gap-5 lg:grid-cols-12">
               <div className="border border-white/10 bg-[#0D1117] p-4 lg:col-span-8">
                 <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
                   <span className="font-mono text-xs font-semibold uppercase text-slate-200">
@@ -949,6 +1005,47 @@ export default function App() {
           </Suspense>
         )}
       </main>
+
+      {showShortcuts && (
+        <aside
+          data-testid="shortcut-legend-pill"
+          aria-label={t.shortcuts.title}
+          className="fixed bottom-4 right-4 z-50 w-[min(320px,calc(100vw-2rem))] border border-amber-400/35 bg-[#080A0D]/90 p-3 font-mono text-[11px] text-slate-200 shadow-2xl backdrop-blur-md studio-transition"
+        >
+          <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-1.5">
+            <span className="text-[10px] font-bold tracking-wider text-amber-300">{t.shortcuts.title}</span>
+            <button
+              type="button"
+              onClick={() => setShowShortcuts(false)}
+              className="border border-white/15 px-1.5 py-0.5 text-[9px] text-slate-400 hover:border-amber-400/50 hover:text-white"
+            >
+              {t.shortcuts.closeBtn}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[10px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400">{t.shortcuts.tabsLabel}</span>
+              <kbd className="border border-white/15 bg-white/5 px-1.5 py-0.5 text-amber-300">1-5</kbd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400">{t.shortcuts.playPauseLabel}</span>
+              <kbd className="border border-white/15 bg-white/5 px-1.5 py-0.5 text-amber-300">Space</kbd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400">{t.shortcuts.resetCamLabel}</span>
+              <kbd className="border border-white/15 bg-white/5 px-1.5 py-0.5 text-amber-300">R</kbd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400">{t.shortcuts.langLabel}</span>
+              <kbd className="border border-white/15 bg-white/5 px-1.5 py-0.5 text-amber-300">L</kbd>
+            </div>
+            <div className="col-span-2 flex items-center justify-between gap-2 border-t border-white/10 pt-1.5">
+              <span className="text-slate-400">{t.shortcuts.legendLabel}</span>
+              <kbd className="border border-white/15 bg-white/5 px-1.5 py-0.5 text-amber-300">?</kbd>
+            </div>
+          </div>
+        </aside>
+      )}
     </div>
   );
 }
