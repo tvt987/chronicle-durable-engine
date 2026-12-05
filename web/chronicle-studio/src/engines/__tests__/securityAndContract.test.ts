@@ -37,8 +37,8 @@ function flattenKeys(obj: unknown, prefix = ""): Record<string, string> {
   return out;
 }
 
-describe("Security (OWASP CSP & SAST), i18n Parity, Zero-Emoji & v3.0 Contract Guards", () => {
-  it("enforces strict OWASP Content-Security-Policy meta in index.html without unsafe-eval", () => {
+describe("Security (OWASP CSP & SAST), i18n Parity, Zero-Emoji & Wave 11 Contract Guards", () => {
+  it("enforces strict OWASP CSP in index.html preserving PGlite wasm-unsafe-eval without JS unsafe-eval or external CDNs", () => {
     const html = readFileSync(join(STUDIO_ROOT, "index.html"), "utf8");
     const cspMatch = html.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/i);
     expect(cspMatch).not.toBeNull();
@@ -49,13 +49,16 @@ describe("Security (OWASP CSP & SAST), i18n Parity, Zero-Emoji & v3.0 Contract G
     expect(csp).toContain("base-uri 'self'");
     expect(csp).toContain("form-action 'self'");
     expect(csp).toContain("'wasm-unsafe-eval'");
+    expect(csp).toContain("connect-src 'self' data: blob:");
+    expect(csp).toContain("worker-src 'self' blob:");
     expect(csp).not.toContain("'unsafe-eval'");
     expect(csp).not.toContain("frame-ancestors");
+    expect(html).not.toContain("fonts.googleapis.com");
   });
 
   it("contains zero innerHTML, dangerouslySetInnerHTML, eval, or new Function across src/", () => {
     const files = listSourceFiles(SRC_DIR);
-    expect(files.length).toBeGreaterThanOrEqual(8);
+    expect(files.length).toBeGreaterThanOrEqual(12);
     const forbidden = [
       /\.innerHTML\s*=/,
       /dangerouslySetInnerHTML/,
@@ -71,9 +74,9 @@ describe("Security (OWASP CSP & SAST), i18n Parity, Zero-Emoji & v3.0 Contract G
     }
   });
 
-  it("uses replaceChildren() for Three.js WebGL canvas mounting", () => {
-    const threeSrc = readFileSync(join(SRC_DIR, "components/DurablePipeline3D.tsx"), "utf8");
-    expect(threeSrc).toContain("container.replaceChildren(renderer.domElement)");
+  it("uses replaceChildren() for Three.js WebGL canvas mounting in StudioStageRuntime", () => {
+    const runtimeSrc = readFileSync(join(SRC_DIR, "graphics/studioStageRuntime.ts"), "utf8");
+    expect(runtimeSrc).toContain("this.container.replaceChildren(canvas)");
   });
 
   it("contains zero UI emojis across all TypeScript/TSX source files and translations", () => {
@@ -85,7 +88,7 @@ describe("Security (OWASP CSP & SAST), i18n Parity, Zero-Emoji & v3.0 Contract G
     }
   });
 
-  it("maintains 100% EN / VI bilingual translation key parity with non-empty values across all 5 tabs", () => {
+  it("maintains 100% EN / VI bilingual translation key parity with non-empty values", () => {
     const enFlat = flattenKeys(TRANSLATIONS.EN);
     const viFlat = flattenKeys(TRANSLATIONS.VI);
     const enKeys = Object.keys(enFlat).sort();
@@ -100,49 +103,55 @@ describe("Security (OWASP CSP & SAST), i18n Parity, Zero-Emoji & v3.0 Contract G
     }
   });
 
-  it("uses React.lazy + Suspense code splitting for DurablePipeline3D and secondary tabs", () => {
+  it("uses React.lazy + Suspense with single deferred workbench-deep chunk and Vite PGlite/Windows rules", () => {
     const appSrc = readFileSync(join(SRC_DIR, "App.tsx"), "utf8");
-    expect(appSrc).toContain('lazy(() => import("./components/DurablePipeline3D"))');
-    expect(appSrc).toContain('lazy(() => import("./components/tabs/PgliteWorkbenchTab"))');
-    expect(appSrc).toContain('lazy(() => import("./components/tabs/HybridCacheLabTab"))');
-    expect(appSrc).toContain('lazy(() => import("./components/tabs/ArchitectureAdrTab"))');
-    expect(appSrc).toContain('lazy(() => import("./components/tabs/TimersFencingTab"))');
+    expect(appSrc).toContain('lazy(() => import("./components/ChronicleVaultStage3D"))');
+    expect(appSrc).toContain('lazy(() => import("./components/DeepWorkbench"))');
     expect(appSrc).toContain("<Suspense");
+    expect(appSrc).not.toContain("backdrop-blur");
+
+    const viteSrc = readFileSync(join(STUDIO_ROOT, "vite.config.ts"), "utf8");
+    expect(viteSrc).toContain('base: "./"');
+    expect(viteSrc).toContain('exclude: ["@electric-sql/pglite"]');
+    expect(viteSrc).toContain('format: "es"');
+    expect(viteSrc).toContain('id.split("\\\\").join("/")');
+    expect(viteSrc).toContain("vendor-pglite");
+    expect(viteSrc).toContain("workbench-deep");
   });
 
-  it("ships valid OpenAPI 3.1.0 specification (version 3.0.0) covering Timer Wheel and Fencing Guard APIs", () => {
+  it("ships valid OpenAPI 3.1.0 specification covering Timer Wheel and Fencing Guard APIs", () => {
     const openApiPath = join(REPO_ROOT, "openapi/openapi.yaml");
     expect(existsSync(openApiPath)).toBe(true);
     const spec = readFileSync(openApiPath, "utf8");
     expect(spec).toContain("openapi: 3.1.0");
-    expect(spec).toContain("version: 3.0.0");
     expect(spec).toContain("/api/v1/timers/schedule-replay:");
     expect(spec).toContain("/api/v1/cluster/fencing-guard:");
     expect(spec).toContain("STALE_FENCING_TOKEN");
   });
 
-  it("ships ADR-001, ADR-002, and ADR-003 architecture decision records", () => {
+  it("ships ADR-001, ADR-002, ADR-003 and shared tests/golden_vectors.json", () => {
     expect(existsSync(join(REPO_ROOT, "docs/ADR-001-Durable-Execution-Outbox.md"))).toBe(true);
     expect(existsSync(join(REPO_ROOT, "docs/ADR-002-Durable-Timer-Wheel-And-Cron-Misfire.md"))).toBe(true);
     expect(existsSync(join(REPO_ROOT, "docs/ADR-003-Epoch-Fencing-Tokens-SplitBrain.md"))).toBe(true);
+    expect(existsSync(join(REPO_ROOT, "tests/golden_vectors.json"))).toBe(true);
   });
 
   it("enforces TreatWarningsAsErrors=true across .NET 10 projects with classic ChronicleKernel.sln", () => {
     expect(existsSync(join(REPO_ROOT, "services/chronicle-kernel-dotnet/ChronicleKernel.sln"))).toBe(true);
     const coreProj = readFileSync(
       join(REPO_ROOT, "services/chronicle-kernel-dotnet/src/Chronicle.Core/Chronicle.Core.csproj"),
-      "utf8"
+      "utf8",
     );
     const apiProj = readFileSync(
       join(REPO_ROOT, "services/chronicle-kernel-dotnet/src/Chronicle.Api/Chronicle.Api.csproj"),
-      "utf8"
+      "utf8",
     );
     expect(coreProj).toContain("<TreatWarningsAsErrors>true</TreatWarningsAsErrors>");
     expect(apiProj).toContain("<TreatWarningsAsErrors>true</TreatWarningsAsErrors>");
     expect(apiProj).toContain("<EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>");
   });
 
-  it("configures hardened Dockerfile healthcheck and docker-compose.yml v3.0.0", () => {
+  it("configures hardened Dockerfile healthcheck and docker-compose.yml", () => {
     const dockerfile = readFileSync(join(REPO_ROOT, "services/chronicle-kernel-dotnet/Dockerfile"), "utf8");
     const compose = readFileSync(join(REPO_ROOT, "docker-compose.yml"), "utf8");
     expect(dockerfile).toContain("mcr.microsoft.com/dotnet/sdk:10.0");

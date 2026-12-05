@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
-  base: "/chronicle-durable-engine/",
+  base: "./",
   plugins: [react(), tailwindcss()],
   optimizeDeps: {
     exclude: ["@electric-sql/pglite"],
@@ -16,16 +16,30 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes("node_modules/three/")) return "three";
-          if (id.includes("node_modules/@electric-sql/pglite/")) return "pglite";
-          if (id.includes("node_modules/lucide-react/")) return "icons";
-          if (id.includes("src/engines/timersFencingEngine")) return "timers-fencing-engine";
+          const n = id.split("\\").join("/");
+          if (n.includes("node_modules/@electric-sql/pglite/")) return "vendor-pglite";
           if (
-            id.includes("node_modules/react/") ||
-            id.includes("node_modules/react-dom/") ||
-            id.includes("node_modules/scheduler/")
+            n.includes("node_modules/react/") ||
+            n.includes("node_modules/react-dom/") ||
+            n.includes("node_modules/scheduler/")
           ) {
-            return "react-vendor";
+            return "vendor-react";
+          }
+          if (
+            n.includes("node_modules/three/") ||
+            n.includes("src/graphics/") ||
+            n.includes("src/components/ChronicleVaultStage3D")
+          ) {
+            return "graphics-aaa";
+          }
+          if (
+            n.includes("src/components/DeepWorkbench") ||
+            n.includes("src/components/tabs/") ||
+            n.includes("src/i18n/") ||
+            n.includes("src/engines/pgliteEngine") ||
+            n.includes("src/engines/durableParityEngine")
+          ) {
+            return "workbench-deep";
           }
           return undefined;
         },

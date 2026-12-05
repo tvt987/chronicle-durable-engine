@@ -1,0 +1,552 @@
+{
+  "schemaVersion": "chronicle-golden-vectors-v11.0",
+  "genesisHash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "hashChainVectors": [
+    {
+      "seqId": 1,
+      "workflowId": "WF-PARITY-01",
+      "eventType": "WorkflowStarted",
+      "stepName": "Orchestrator",
+      "status": "RUNNING",
+      "idempotencyKey": "WF-PARITY-01:start:0",
+      "payloadJson": "{\"accountId\":\"ACC-CONCUNG-01\",\"amountCents\":450000}",
+      "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "timestampIso": "2026-12-04T00:00:00.000Z",
+      "expectedSha256": "53d81c62b6c6c7ae46beb3bea79e14ff06b0bfa14b3e8725cda0fff42461df45"
+    },
+    {
+      "seqId": 2,
+      "workflowId": "WF-PARITY-01",
+      "eventType": "ActivityCompleted",
+      "stepName": "ReserveFunds",
+      "status": "COMMITTED",
+      "idempotencyKey": "WF-PARITY-01:step:ReserveFunds",
+      "payloadJson": "{\"step\":1,\"accountId\":\"ACC-CONCUNG-01\",\"amountCents\":450000}",
+      "prevHash": "53d81c62b6c6c7ae46beb3bea79e14ff06b0bfa14b3e8725cda0fff42461df45",
+      "timestampIso": "2026-12-04T00:00:01.000Z",
+      "expectedSha256": "fc51c98a6e0e255730be1884e9eb6284eb8eb0c79c39f923866773bbe627aaca"
+    },
+    {
+      "seqId": 3,
+      "workflowId": "LEDGER-SHARD-01",
+      "eventType": "ZombieCommitRejected",
+      "stepName": "StorageFencingGuard",
+      "status": "STALE_FENCING_TOKEN",
+      "idempotencyKey": "LEDGER-SHARD-01:zombie:worker-ap-southeast-1a:1:1",
+      "payloadJson": "{\"submittedToken\":1,\"currentEpoch\":2}",
+      "prevHash": "fc51c98a6e0e255730be1884e9eb6284eb8eb0c79c39f923866773bbe627aaca",
+      "timestampIso": "2026-12-04T00:00:02.000Z",
+      "expectedSha256": "f3ce4d73189c3e979e5033ee1ffb2a9db7e6c0a8d6d6ddbe0bbdfbcbfca56589"
+    }
+  ],
+  "replayStateHashVectors": [
+    {
+      "id": "happy-6-step-replay",
+      "workflowId": "WF-REPLAY-01",
+      "finalStatus": "COMPLETED",
+      "completedSteps": [
+        "ReserveFunds",
+        "FraudScore",
+        "DebitLedger",
+        "LockInventory",
+        "PublishOutbox",
+        "EmitReceipt"
+      ],
+      "compensatedSteps": [],
+      "balanceCents": 24550000,
+      "reservedCents": 0,
+      "sideEffectCount": 6,
+      "headEventHash": "fc51c98a6e0e255730be1884e9eb6284eb8eb0c79c39f923866773bbe627aaca",
+      "expectedReplayStateHash": "6d83c3e454facd9ea5bfaa23374169dc254d3cef30fb8dfc023cd6dbb7554bff"
+    },
+    {
+      "id": "poison-step5-lifo-compensated",
+      "workflowId": "WF-COMP-05",
+      "finalStatus": "COMPENSATED",
+      "completedSteps": [
+        "ReserveFunds",
+        "FraudScore",
+        "DebitLedger",
+        "LockInventory"
+      ],
+      "compensatedSteps": [
+        "ReleaseInventory",
+        "RefundLedger",
+        "ReleaseFunds"
+      ],
+      "balanceCents": 25000000,
+      "reservedCents": 0,
+      "sideEffectCount": 4,
+      "headEventHash": "f3ce4d73189c3e979e5033ee1ffb2a9db7e6c0a8d6d6ddbe0bbdfbcbfca56589",
+      "expectedReplayStateHash": "7f281473b7545b3439d02229aea48619026bfdd345e0b1b3cec41f2ab3bb5c91"
+    }
+  ],
+  "sagaExecutionVectors": [
+    {
+      "id": "crash-step3-then-replay-zero-dup",
+      "workflowId": "GV-CRASH-REPLAY-3",
+      "accountId": "ACC-CONCUNG-01",
+      "merchantId": "MERCH-700",
+      "amountCents": 450000,
+      "crashAtStep": 3,
+      "expectedCrashStatus": "CRASHED",
+      "expectedCrashLiveSteps": 2,
+      "expectedReplayStatus": "COMPLETED",
+      "expectedReplayReplayedSteps": 2,
+      "expectedReplayLiveSteps": 4,
+      "expectedFinalSideEffects": 6,
+      "expectedFinalBalanceCents": 24550000,
+      "expectedFinalReservedCents": 0
+    },
+    {
+      "id": "poison-step5-lifo-unwind",
+      "workflowId": "GV-POISON-5",
+      "accountId": "ACC-CONCUNG-01",
+      "merchantId": "MERCH-700",
+      "amountCents": 800000,
+      "poisonFaultAtStep": 5,
+      "expectedStatus": "COMPENSATED",
+      "expectedCompensations": [
+        "ReleaseInventory",
+        "RefundLedger",
+        "ReleaseFunds"
+      ],
+      "expectedFinalBalanceCents": 25000000,
+      "expectedFinalReservedCents": 0,
+      "expectedOutboxTopic": "settlement.compensated"
+    },
+    {
+      "id": "poison-step4-partial-lifo-unwind",
+      "workflowId": "GV-POISON-4",
+      "accountId": "ACC-CONCUNG-01",
+      "merchantId": "MERCH-700",
+      "amountCents": 350000,
+      "poisonFaultAtStep": 4,
+      "expectedStatus": "COMPENSATED",
+      "expectedCompensations": [
+        "RefundLedger",
+        "ReleaseFunds"
+      ],
+      "expectedFinalBalanceCents": 25000000,
+      "expectedFinalReservedCents": 0,
+      "expectedOutboxTopic": "settlement.compensated"
+    },
+    {
+      "id": "poison-step2-reserve-only-unwind",
+      "workflowId": "GV-POISON-2",
+      "accountId": "ACC-CONCUNG-01",
+      "merchantId": "MERCH-700",
+      "amountCents": 200000,
+      "poisonFaultAtStep": 2,
+      "expectedStatus": "COMPENSATED",
+      "expectedCompensations": [
+        "ReleaseFunds"
+      ],
+      "expectedFinalBalanceCents": 25000000,
+      "expectedFinalReservedCents": 0,
+      "expectedOutboxTopic": "settlement.compensated"
+    }
+  ],
+  "decorrelatedJitterVectors": [
+    {
+      "baseMs": 100,
+      "capMs": 10000,
+      "maxAttempts": 6,
+      "seed": 424242,
+      "totalCumulativeMs": 8299,
+      "steps": [
+        {
+          "attempt": 1,
+          "upperBoundMs": 300,
+          "delayMs": 189,
+          "cumulativeMs": 189
+        },
+        {
+          "attempt": 2,
+          "upperBoundMs": 567,
+          "delayMs": 339,
+          "cumulativeMs": 528
+        },
+        {
+          "attempt": 3,
+          "upperBoundMs": 1017,
+          "delayMs": 497,
+          "cumulativeMs": 1025
+        },
+        {
+          "attempt": 4,
+          "upperBoundMs": 1491,
+          "delayMs": 1374,
+          "cumulativeMs": 2399
+        },
+        {
+          "attempt": 5,
+          "upperBoundMs": 4122,
+          "delayMs": 1487,
+          "cumulativeMs": 3886
+        },
+        {
+          "attempt": 6,
+          "upperBoundMs": 4461,
+          "delayMs": 4413,
+          "cumulativeMs": 8299
+        }
+      ]
+    },
+    {
+      "baseMs": 250,
+      "capMs": 5000,
+      "maxAttempts": 5,
+      "seed": 1337007,
+      "totalCumulativeMs": 12260,
+      "steps": [
+        {
+          "attempt": 1,
+          "upperBoundMs": 750,
+          "delayMs": 602,
+          "cumulativeMs": 602
+        },
+        {
+          "attempt": 2,
+          "upperBoundMs": 1806,
+          "delayMs": 1626,
+          "cumulativeMs": 2228
+        },
+        {
+          "attempt": 3,
+          "upperBoundMs": 4878,
+          "delayMs": 3330,
+          "cumulativeMs": 5558
+        },
+        {
+          "attempt": 4,
+          "upperBoundMs": 5000,
+          "delayMs": 3425,
+          "cumulativeMs": 8983
+        },
+        {
+          "attempt": 5,
+          "upperBoundMs": 5000,
+          "delayMs": 3277,
+          "cumulativeMs": 12260
+        }
+      ]
+    }
+  ],
+  "nonDeterminismPatchVectors": [
+    {
+      "id": "exact-match-deterministic",
+      "recordedSteps": [
+        "ReserveFunds",
+        "FraudScore",
+        "DebitLedger",
+        "LockInventory",
+        "PublishOutbox",
+        "EmitReceipt"
+      ],
+      "candidateSteps": [
+        "ReserveFunds",
+        "FraudScore",
+        "DebitLedger",
+        "LockInventory",
+        "PublishOutbox",
+        "EmitReceipt"
+      ],
+      "recordedPatches": {},
+      "patchDeclarations": [],
+      "expectedCompatible": true,
+      "expectedCode": "DETERMINISTIC_OK",
+      "expectedMismatchIndex": -1,
+      "expectedStep": null,
+      "actualStep": null
+    },
+    {
+      "id": "unpatched-step-insertion-violation",
+      "recordedSteps": [
+        "ReserveFunds",
+        "FraudScore",
+        "DebitLedger",
+        "LockInventory",
+        "PublishOutbox",
+        "EmitReceipt"
+      ],
+      "candidateSteps": [
+        "ReserveFunds",
+        "FraudScore",
+        "KycSanctionsCheck",
+        "DebitLedger",
+        "LockInventory",
+        "PublishOutbox",
+        "EmitReceipt"
+      ],
+      "recordedPatches": {},
+      "patchDeclarations": [],
+      "expectedCompatible": false,
+      "expectedCode": "NON_DETERMINISM_ERROR",
+      "expectedMismatchIndex": 2,
+      "expectedStep": "DebitLedger",
+      "actualStep": "KycSanctionsCheck"
+    },
+    {
+      "id": "version-patched-legacy-history-replay",
+      "recordedSteps": [
+        "ReserveFunds",
+        "FraudScore",
+        "DebitLedger"
+      ],
+      "candidateSteps": [
+        "ReserveFunds",
+        "FraudScore",
+        "DebitLedger",
+        "LockInventory"
+      ],
+      "recordedPatches": {},
+      "patchDeclarations": [
+        {
+          "changeId": "kyc-v2",
+          "minSupported": -1,
+          "maxSupported": 1
+        }
+      ],
+      "expectedCompatible": true,
+      "expectedCode": "COMPATIBLE_LEGACY_BRANCH",
+      "expectedMismatchIndex": -1,
+      "expectedResolvedVersion": -1
+    },
+    {
+      "id": "version-patched-v1-active-branch",
+      "recordedSteps": [
+        "ReserveFunds",
+        "FraudScore",
+        "KycSanctionsCheck",
+        "DebitLedger"
+      ],
+      "candidateSteps": [
+        "ReserveFunds",
+        "FraudScore",
+        "KycSanctionsCheck",
+        "DebitLedger",
+        "LockInventory"
+      ],
+      "recordedPatches": {
+        "kyc-v2": 1
+      },
+      "patchDeclarations": [
+        {
+          "changeId": "kyc-v2",
+          "minSupported": -1,
+          "maxSupported": 1
+        }
+      ],
+      "expectedCompatible": true,
+      "expectedCode": "COMPATIBLE_PATCHED_BRANCH",
+      "expectedMismatchIndex": -1,
+      "expectedResolvedVersion": 1
+    },
+    {
+      "id": "unsupported-retired-version-error",
+      "recordedSteps": [
+        "ReserveFunds",
+        "FraudScore"
+      ],
+      "candidateSteps": [
+        "ReserveFunds",
+        "FraudScore"
+      ],
+      "recordedPatches": {
+        "kyc-v2": 0
+      },
+      "patchDeclarations": [
+        {
+          "changeId": "kyc-v2",
+          "minSupported": 1,
+          "maxSupported": 2
+        }
+      ],
+      "expectedCompatible": false,
+      "expectedCode": "UNSUPPORTED_VERSION_ERROR",
+      "expectedMismatchIndex": -1,
+      "expectedViolatingChangeId": "kyc-v2",
+      "expectedResolvedVersion": 0
+    },
+    {
+      "id": "history-truncation-error",
+      "recordedSteps": [
+        "ReserveFunds",
+        "FraudScore",
+        "DebitLedger"
+      ],
+      "candidateSteps": [
+        "ReserveFunds",
+        "FraudScore"
+      ],
+      "recordedPatches": {},
+      "patchDeclarations": [],
+      "expectedCompatible": false,
+      "expectedCode": "HISTORY_TRUNCATION_ERROR",
+      "expectedMismatchIndex": 2,
+      "expectedStep": "DebitLedger",
+      "actualStep": "<EOF>"
+    }
+  ],
+  "idempotencyFenceVectors": {
+    "operations": [
+      {
+        "tenantId": "TENANT-CONCUNG",
+        "idempotencyKey": "KEY-SETTLE-1001",
+        "payloadJson": "{\"accountId\":\"ACC-CONCUNG-01\",\"amountCents\":450000}",
+        "nowUnixSeconds": 1764806400,
+        "ttlSeconds": 300
+      },
+      {
+        "tenantId": "TENANT-CONCUNG",
+        "idempotencyKey": "KEY-SETTLE-1001",
+        "payloadJson": "{\"accountId\":\"ACC-CONCUNG-01\",\"amountCents\":450000}",
+        "nowUnixSeconds": 1764806445,
+        "ttlSeconds": 300
+      },
+      {
+        "tenantId": "TENANT-CONCUNG",
+        "idempotencyKey": "KEY-SETTLE-1001",
+        "payloadJson": "{\"accountId\":\"ACC-CONCUNG-01\",\"amountCents\":999000}",
+        "nowUnixSeconds": 1764806480,
+        "ttlSeconds": 300
+      },
+      {
+        "tenantId": "TENANT-CONCUNG",
+        "idempotencyKey": "KEY-SETTLE-1001",
+        "payloadJson": "{\"accountId\":\"ACC-CONCUNG-01\",\"amountCents\":999000}",
+        "nowUnixSeconds": 1764806750,
+        "ttlSeconds": 300
+      }
+    ],
+    "expectedDecisions": [
+      {
+        "httpStatus": 201,
+        "outcome": "CREATED_AND_COMMITTED",
+        "sideEffectExecuted": true,
+        "cumulativeSideEffects": 1,
+        "payloadSha256": "22ef461a383cd4aeb3b0da4ce91c76e0ca2f427a4be59ff23a597c35736e540a"
+      },
+      {
+        "httpStatus": 200,
+        "outcome": "IDEMPOTENT_REPLAY_HIT",
+        "sideEffectExecuted": false,
+        "cumulativeSideEffects": 1,
+        "payloadSha256": "22ef461a383cd4aeb3b0da4ce91c76e0ca2f427a4be59ff23a597c35736e540a"
+      },
+      {
+        "httpStatus": 422,
+        "outcome": "IDEMPOTENCY_PAYLOAD_MISMATCH",
+        "sideEffectExecuted": false,
+        "cumulativeSideEffects": 1,
+        "payloadSha256": "3b052c9ea4b17eb675e09424f7c64bb97c9cff772edb0d9d43eccafbca4152b0"
+      },
+      {
+        "httpStatus": 201,
+        "outcome": "CREATED_AFTER_TTL_EXPIRY",
+        "sideEffectExecuted": true,
+        "cumulativeSideEffects": 2,
+        "payloadSha256": "3b052c9ea4b17eb675e09424f7c64bb97c9cff772edb0d9d43eccafbca4152b0"
+      }
+    ]
+  },
+  "timerWheelVectors": {
+    "wheelPositionChecks": [
+      {
+        "fireAt": 1764806700,
+        "base": 1764806400,
+        "slots": 64,
+        "tickSec": 60,
+        "expectedSlot": 5,
+        "expectedRound": 0
+      },
+      {
+        "fireAt": 1764810540,
+        "base": 1764806400,
+        "slots": 64,
+        "tickSec": 60,
+        "expectedSlot": 5,
+        "expectedRound": 1
+      },
+      {
+        "fireAt": 1764814800,
+        "base": 1764806400,
+        "slots": 64,
+        "tickSec": 60,
+        "expectedSlot": 12,
+        "expectedRound": 2
+      }
+    ],
+    "misfirePolicies": [
+      {
+        "policy": "SKIP",
+        "cron": "*/5 * * * *",
+        "baseUnix": 1764806400,
+        "outageSec": 1500,
+        "expectedDue": 5,
+        "expectedFired": 1,
+        "expectedSkipped": 4
+      },
+      {
+        "policy": "FIRE_ONCE",
+        "cron": "*/5 * * * *",
+        "baseUnix": 1764806400,
+        "outageSec": 1500,
+        "expectedDue": 5,
+        "expectedFired": 1,
+        "expectedSkipped": 4
+      },
+      {
+        "policy": "CATCH_UP",
+        "cron": "*/5 * * * *",
+        "baseUnix": 1764806400,
+        "outageSec": 1500,
+        "expectedDue": 5,
+        "expectedFired": 5,
+        "expectedSkipped": 0
+      }
+    ]
+  },
+  "fencingSplitBrainVectors": {
+    "partitionKey": "LEDGER-SHARD-APAC-01",
+    "zombieWorkerId": "worker-ap-southeast-1a",
+    "zombieRegion": "ap-southeast-1",
+    "failoverWorkerId": "worker-us-east-1b",
+    "failoverRegion": "us-east-1",
+    "amountCents": 450000,
+    "leaseTtlMs": 10000,
+    "nowUnixMs": 1764806400000,
+    "expectedHttpStatus": 409,
+    "expectedErrorCode": "STALE_FENCING_TOKEN",
+    "expectedSubmittedToken": 1,
+    "expectedCurrentEpoch": 2,
+    "expectedZombieCommitsRejected": 1,
+    "expectedCommittedDeltaCents": 450000,
+    "expectedQuorumSatisfied": true
+  },
+  "hybridCacheStampedeVectors": [
+    {
+      "concurrentRequests": 500,
+      "originLatencyMs": 28,
+      "expectedNaiveDbHits": 500,
+      "expectedHybridDbHits": 1,
+      "expectedCoalesced": 499,
+      "expectedNaiveP99Ms": 662.4,
+      "expectedHybridP99Ms": 31.4,
+      "expectedNaiveAllocKb": 2400,
+      "expectedHybridAllocKb": 46
+    },
+    {
+      "concurrentRequests": 1024,
+      "originLatencyMs": 40,
+      "expectedNaiveDbHits": 1024,
+      "expectedHybridDbHits": 1,
+      "expectedCoalesced": 1023,
+      "expectedNaiveP99Ms": 1896.0,
+      "expectedHybridP99Ms": 43.6,
+      "expectedNaiveAllocKb": 4915,
+      "expectedHybridAllocKb": 88
+    }
+  ]
+}
