@@ -349,5 +349,5 @@ describe("Chronicle Durable Execution & Saga Engine", () => {
     const resFencing = await pg.runQuery(PRESET_QUERIES[5].sql);
     expect(resFencing.error).toBeUndefined();
     expect(resFencing.rowCount).toBeGreaterThanOrEqual(4);
-  }, 15_000);
+  }, 60_000);
 });

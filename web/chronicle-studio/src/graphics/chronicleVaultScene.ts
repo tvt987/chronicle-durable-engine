@@ -903,9 +903,9 @@ export class ChronicleVaultScene {
     bridgeGroup.add(replayArc);
 
     // Sweeping Volumetric Saga Rollback & Replay Wave Curtain along bridge front edge (SagaRollbackWaveGLSL)
-    const waveGeo = new THREE.PlaneGeometry(railSpan, 0.88, 44, 4);
+    const waveGeo = new THREE.PlaneGeometry(railSpan, 1.24, 48, 4);
     const waveMesh = new THREE.Mesh(waveGeo, this.rollbackWaveMat);
-    waveMesh.position.set(0, 0.96, 1.06);
+    waveMesh.position.set(0, 1.08, 1.12);
     waveMesh.userData.isHeroSubject = true;
     bridgeGroup.add(waveMesh);
 
@@ -1112,9 +1112,27 @@ export class ChronicleVaultScene {
     group: THREE.Group;
     orbMat: THREE.MeshStandardMaterial;
   } {
+    // Rule 4 Grounding: Clamped directly onto the y = 1.28, z = 0.64 Monotonic Epoch Fencing Bus Rail!
     const group = new THREE.Group();
-    group.position.set(STAGE_START_X, 2.75, 0);
+    group.position.set(STAGE_START_X + STAGE_SPACING * 0.5, 1.28, 0.64);
     group.userData.isHeroSubject = true;
+
+    const sleeveGeo = new THREE.CylinderGeometry(0.145, 0.145, 0.44, 16);
+    sleeveGeo.rotateZ(Math.PI / 2);
+    const sleeve = new THREE.Mesh(sleeveGeo, this.bronzeMat);
+    sleeve.castShadow = true;
+    group.add(sleeve);
+
+    [-0.19, 0.19].forEach((xOff) => {
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.024, 10, 20), this.brassMat);
+      collar.rotation.y = Math.PI / 2;
+      collar.position.x = xOff;
+      group.add(collar);
+    });
+
+    const yokeStem = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.08, 0.34, 14), this.brassMat);
+    yokeStem.position.y = 0.24;
+    group.add(yokeStem);
 
     const orbMat = this.registry.track(
       new THREE.MeshStandardMaterial({
@@ -1125,11 +1143,14 @@ export class ChronicleVaultScene {
         metalness: 0.55,
       }),
     );
-    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 3), orbMat);
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.21, 2), orbMat);
+    orb.position.y = 0.48;
+    orb.name = 'shuttle-beacon-orb';
     group.add(orb);
 
-    const gimbal = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.032, 14, 36), this.brassMat);
+    const gimbal = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.025, 10, 24), this.brassMat);
     gimbal.rotation.x = Math.PI / 2;
+    gimbal.position.y = 0.48;
     group.add(gimbal);
 
     this.scene.add(group);
@@ -1307,7 +1328,7 @@ export class ChronicleVaultScene {
 
     this.rollbackWaveMat.uniforms.uWaveMode.value = busMode;
     this.rollbackWaveMat.uniforms.uDirection.value = busDir;
-    this.rollbackWaveMat.uniforms.uIntensity.value = isRollback ? 1.15 : isFaulted ? 0.95 : 0.72;
+    this.rollbackWaveMat.uniforms.uIntensity.value = isRollback ? 1.55 : isFaulted ? 1.05 : 0.72;
 
     this.eventTapeMat.uniforms.uTampered.value = state.hashChainValid ? 0.0 : 1.0;
     this.eventTapeMat.uniforms.uTamperPos.value = state.brokenAtSeqId
@@ -1423,10 +1444,15 @@ export class ChronicleVaultScene {
       unit.group.position.y = unit.baseY + lift;
     }
 
-    const targetShuttleX = STAGE_START_X + activeIdx * STAGE_SPACING;
+    const railBayIdx = Math.min(4.5, Math.max(0.5, activeIdx - 0.5));
+    const targetShuttleX = STAGE_START_X + railBayIdx * STAGE_SPACING;
     this.workerShuttle.position.x = dampValue(this.workerShuttle.position.x, targetShuttleX, 6.0, dt);
-    this.workerShuttle.position.y = 2.68 + Math.sin(elapsedSec * 2.4) * 0.1;
-    this.workerShuttle.rotation.y = elapsedSec * 1.1;
+    this.workerShuttle.position.y = 1.28;
+    this.workerShuttle.position.z = 0.64;
+    const beaconOrb = this.workerShuttle.getObjectByName('shuttle-beacon-orb');
+    if (beaconOrb) {
+      beaconOrb.rotation.y = elapsedSec * 1.4;
+    }
 
     const ws = this.currentState.workflowStatus;
     this.workerOrbMat.emissive.setHex(

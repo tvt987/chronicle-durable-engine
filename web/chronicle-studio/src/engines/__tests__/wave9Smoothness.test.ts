@@ -15,7 +15,8 @@ describe("Wave 9 & Wave 11 Field-Hardening Rules (1-14) Regression Guards", () =
     expect(runtimeSrc).toContain("preserveDrawingBuffer: false");
     expect(runtimeSrc).toContain("shadowMap.autoUpdate = this.activeTier === 'high-gpu'");
     expect(runtimeSrc).toContain("gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)");
-    expect(runtimeSrc).toContain("this.frameCounter > 3");
+    expect(runtimeSrc).toContain("gl.getSyncParameter(this.pendingSync, gl.SYNC_STATUS)");
+    expect(runtimeSrc).toContain("this.warmupSkipRemaining > 0");
     expect(runtimeSrc).toContain("Math.min(60,");
     expect(runtimeSrc).toContain("heroLineOfSightClear");
   });

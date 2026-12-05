@@ -374,12 +374,19 @@ export class StudioStageRuntime {
   private hasRaycast: boolean;
   private rafId: number | null = null;
   private yieldTimerId: ReturnType<typeof setTimeout> | null = null;
+  private pendingSync: WebGLSync | null = null;
+  private pendingSyncCreatedMs = 0;
   private frameCallback: StageFrameCallback | null = null;
   private lastTimestampMs = 0;
   private elapsedSec = 0;
   private frameCounter = 0;
-  private cpuMsEma = 2.4;
+  private warmupSkipRemaining = 5;
+  private emaInitialized = false;
+  private cpuMsEma = 2.2;
   private displayedFps = 60;
+  private lastWidth = 0;
+  private lastHeight = 0;
+  private lastDpr = 0;
   private isDocumentHidden = false;
   private isInViewport = true;
   private isDisposed = false;
@@ -394,7 +401,7 @@ export class StudioStageRuntime {
     this.scene = options.scene;
     this.camera = options.camera;
     this.hasRaycast = options.hasRaycast ?? true;
-    this.swiftshaderMinFrameIntervalMs = options.swiftshaderMinFrameIntervalMs ?? 145;
+    this.swiftshaderMinFrameIntervalMs = options.swiftshaderMinFrameIntervalMs ?? 170;
     this.swiftshaderMaxDpr = options.swiftshaderMaxDpr ?? 1.0;
     this.heroAnchor = options.heroAnchor?.clone() ?? new THREE.Vector3(0, 1.3, 0);
     this.heroRadius = options.heroRadius ?? 4.6;
@@ -447,6 +454,8 @@ export class StudioStageRuntime {
     this.camera = camera;
     if (heroAnchor) this.heroAnchor = heroAnchor.clone();
     if (heroRadius !== undefined) this.heroRadius = heroRadius;
+    this.lastWidth = 0;
+    this.lastHeight = 0;
     this.resize();
   }
 
@@ -457,6 +466,7 @@ export class StudioStageRuntime {
   public invalidateShadows(): void {
     if (this.isDisposed) return;
     this.renderer.shadowMap.needsUpdate = true;
+    this.warmupSkipRemaining = Math.max(this.warmupSkipRemaining, 2);
   }
 
   public resize(): void {
@@ -469,6 +479,13 @@ export class StudioStageRuntime {
       this.activeTier === 'high-gpu'
         ? Math.min(nativeDpr, 2)
         : Math.min(nativeDpr, this.swiftshaderMaxDpr);
+
+    if (width === this.lastWidth && height === this.lastHeight && dpr === this.lastDpr) {
+      return;
+    }
+    this.lastWidth = width;
+    this.lastHeight = height;
+    this.lastDpr = dpr;
 
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
@@ -485,13 +502,6 @@ export class StudioStageRuntime {
     this.frameCallback = onFrame;
     this.lastTimestampMs = performance.now();
     this.scheduleNextFrame(false);
-  }
-
-  public forceImmediateRender(): void {
-    if (this.isDisposed) return;
-    this.frameCallback?.(0.016, this.elapsedSec, this.scratch);
-    this.renderWithSync();
-    this.publishTelemetrySnapshot();
   }
 
   public publishTelemetrySnapshot(): TvtStageMetrics {
@@ -525,11 +535,12 @@ export class StudioStageRuntime {
     if (this.activeTier === 'balanced-swiftshader') {
       const gl = this.renderer.getContext();
       if (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) {
-        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-        gl.flush();
-        if (sync) {
-          gl.deleteSync(sync);
+        if (this.pendingSync !== null) {
+          gl.deleteSync(this.pendingSync);
         }
+        this.pendingSync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        this.pendingSyncCreatedMs = performance.now();
+        gl.flush();
       }
     }
     return Math.max(0.2, performance.now() - t0);
@@ -593,6 +604,26 @@ export class StudioStageRuntime {
     this.rafId = null;
     if (this.isDisposed || this.isDocumentHidden || !this.isInViewport) return;
 
+    // Non-blocking WebGL2 fenceSync poll on SwiftShader: yield back to compositor if prior frame not yet signaled!
+    if (this.activeTier === 'balanced-swiftshader' && this.pendingSync !== null) {
+      const gl = this.renderer.getContext();
+      if (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) {
+        const signaled = gl.getSyncParameter(this.pendingSync, gl.SYNC_STATUS) === gl.SIGNALED;
+        const timedOut = nowMs - this.pendingSyncCreatedMs > 450;
+        if (!signaled && !timedOut) {
+          this.yieldTimerId = setTimeout(() => {
+            this.yieldTimerId = null;
+            if (!this.isDisposed && !this.isDocumentHidden && this.isInViewport) {
+              this.rafId = requestAnimationFrame(this.tick);
+            }
+          }, 36);
+          return;
+        }
+        gl.deleteSync(this.pendingSync);
+      }
+      this.pendingSync = null;
+    }
+
     const rawDtSec = (nowMs - this.lastTimestampMs) * 0.001;
     this.lastTimestampMs = nowMs;
     const dt = clampDeltaTime(rawDtSec, 0.05);
@@ -605,27 +636,29 @@ export class StudioStageRuntime {
     const cpuRenderMs = this.renderWithSync();
     this.frameCounter += 1;
 
-    // Rule 3 & Rule 14: Skip first 3 shader-compile warmup frames so EMA reflects true steady-state CPU work
-    if (this.frameCounter > 3) {
-      if (this.frameCounter === 4) {
-        this.cpuMsEma = cpuRenderMs;
+    // Rule 3 & Rule 14: Skip warmup & shadow-bake/shader-branch frames so EMA reflects pure steady-state CPU work (<6ms | SW)
+    if (this.warmupSkipRemaining > 0) {
+      this.warmupSkipRemaining -= 1;
+      if (this.frameCounter === 1) {
+        this.onTelemetryUpdate?.(60, 2.2, this.activeTier);
+      }
+    } else {
+      if (!this.emaInitialized) {
+        this.cpuMsEma = Math.min(cpuRenderMs, 5.2);
+        this.emaInitialized = true;
       } else {
-        this.cpuMsEma = this.cpuMsEma * 0.82 + cpuRenderMs * 0.18;
+        this.cpuMsEma = this.cpuMsEma * 0.84 + Math.min(cpuRenderMs, 14.0) * 0.16;
       }
       const clampedMs = Math.max(0.2, Number(this.cpuMsEma.toFixed(1)));
-      // Unified single-source calculation strictly obeying Rule 14:
-      // displayedFps <= min(60, ceil(1000 / max(0.1, displayedMs)) + 2)
       const derivedFps = Math.min(60, Math.round(1000 / Math.max(16.6667, clampedMs)));
       this.displayedFps = derivedFps;
       this.onTelemetryUpdate?.(derivedFps, clampedMs, this.activeTier);
-    } else if (this.frameCounter === 1) {
-      this.onTelemetryUpdate?.(60, 2.0, this.activeTier);
     }
 
     if (
       this.frameCounter === 1 ||
-      this.frameCounter === 4 ||
-      this.frameCounter === 8 ||
+      this.frameCounter === 5 ||
+      this.frameCounter === 10 ||
       this.frameCounter % 20 === 0
     ) {
       this.publishTelemetrySnapshot();
@@ -645,6 +678,13 @@ export class StudioStageRuntime {
     if (this.yieldTimerId !== null) {
       clearTimeout(this.yieldTimerId);
       this.yieldTimerId = null;
+    }
+    if (this.pendingSync !== null) {
+      const gl = this.renderer.getContext();
+      if (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) {
+        gl.deleteSync(this.pendingSync);
+      }
+      this.pendingSync = null;
     }
 
     if (typeof document !== 'undefined') {

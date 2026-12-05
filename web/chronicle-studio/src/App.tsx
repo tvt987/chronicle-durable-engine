@@ -255,6 +255,7 @@ export default function App() {
             : `Deterministic replay verified: ${res.stepsReplayedFromLog} log-cached steps, ${res.stepsExecutedLive} live steps (0 double debits).`,
         );
       } else if (mode === "POISON_STEP5") {
+        setCutawayActive(false);
         setCameraPreset("hero");
         setSelectedStageIndex(4);
         setStatusLog(
@@ -477,12 +478,15 @@ export default function App() {
   const jumpToWorkbench = (section: WorkbenchSection) => {
     setMountWorkbench(true);
     setActiveSection(section);
+    if (section === "TIMERS_FENCING" && workflowStatus !== "COMPENSATED") {
+      void handleRunScenario("POISON_STEP5");
+    }
     if (section === "PGLITE" && pgMode === "IDLE") {
       void handleBootAndExecuteSql();
     }
     setTimeout(() => {
-      document.getElementById("chronicle-deep-workbench")?.scrollIntoView({ behavior: "auto", block: "start" });
-    }, 40);
+      window.scrollTo({ top: 235, behavior: "auto" });
+    }, 30);
   };
 
   useEffect(() => {
@@ -672,7 +676,14 @@ export default function App() {
                 cameraPreset={cameraPreset}
                 onCameraPresetChange={setCameraPreset}
                 cutawayActive={cutawayActive}
-                onToggleCutaway={() => setCutawayActive((v) => !v)}
+                onToggleCutaway={() =>
+                  setCutawayActive((prev) => {
+                    const next = !prev;
+                    setCameraPreset(next ? "crash" : "hero");
+                    setSelectedStageIndex(next ? 2 : null);
+                    return next;
+                  })
+                }
                 selectedStageIndex={selectedStageIndex}
                 onSelectStage={setSelectedStageIndex}
                 paused={stagePaused}
@@ -726,11 +737,11 @@ export default function App() {
                 <select
                   value={accountId}
                   onChange={(e) => setAccountId(e.target.value)}
-                  className={inputClass}
+                  className={`${inputClass} pr-8`}
                 >
                   {accounts.map((a) => (
                     <option key={a.accountId} value={a.accountId}>
-                      {a.accountId} — {a.ownerName}
+                      {a.accountId} · {a.ownerName.replace(" Treasury", "")}
                     </option>
                   ))}
                 </select>

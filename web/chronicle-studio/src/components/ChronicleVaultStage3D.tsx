@@ -39,13 +39,13 @@ export interface ChronicleVaultStage3DProps {
 
 const LIGHTING_OPTIONS: readonly { id: LightingPreset; en: string; vi: string }[] = [
   { id: 'atelier', en: 'Atelier', vi: 'Xưởng' },
-  { id: 'daylight', en: 'Daylight', vi: 'Ngày' },
+  { id: 'daylight', en: 'Noon', vi: 'Ngày' },
   { id: 'obsidian', en: 'Obsidian', vi: 'Hầm' },
 ];
 
 const CAMERA_OPTIONS: readonly { id: CameraPreset; en: string; vi: string }[] = [
   { id: 'hero', en: 'Hero', vi: 'Cầu' },
-  { id: 'vault', en: 'Vault', vi: 'Hầm' },
+  { id: 'vault', en: 'Tape', vi: 'Băng' },
   { id: 'crash', en: 'Step-3', vi: 'Bước 3' },
   { id: 'top', en: 'Top', vi: 'Trên' },
 ];
@@ -92,6 +92,8 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
   const runtimeRef = useRef<StudioStageRuntime | null>(null);
   const vaultSceneRef = useRef<ChronicleVaultScene | null>(null);
   const calloutCardRef = useRef<HTMLDivElement | null>(null);
+  const prevLightingRef = useRef<LightingPreset>(lightingPreset);
+  const prevCutawayRef = useRef<boolean>(cutawayActive);
   const [webglFailed, setWebglFailed] = useState(false);
   const [activePin, setActivePin] = useState<ProjectedCalloutPin | null>(null);
   const onSelectStageRef = useRef(onSelectStage);
@@ -148,7 +150,7 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
         scene: tempScene,
         camera: tempCam,
         hasRaycast: true,
-        swiftshaderMinFrameIntervalMs: 145,
+        swiftshaderMinFrameIntervalMs: 170,
         swiftshaderMaxDpr: 1.0,
         onTelemetryUpdate: (fps, cpuMs, tier) => {
           if (!fpsTextRef.current) return;
@@ -254,7 +256,6 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
         }
       }
     });
-    runtime.forceImmediateRender();
 
     return () => {
       canvas.removeEventListener('pointerdown', onPointerDown);
@@ -269,14 +270,20 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
     };
   }, []);
 
-  // Sync discrete React state transitions into 3D scene outside rAF
+  // Sync discrete React state transitions into 3D scene outside rAF (zero synchronous render jam!)
   useEffect(() => {
     const rt = runtimeRef.current;
     const vs = vaultSceneRef.current;
     if (!rt || !vs) return;
+    const shadowRelevantChanged =
+      prevLightingRef.current !== lightingPreset || prevCutawayRef.current !== cutawayActive;
+    prevLightingRef.current = lightingPreset;
+    prevCutawayRef.current = cutawayActive;
+
     vs.syncStateToScene(sceneInputRef.current, rt.renderer);
-    rt.invalidateShadows();
-    rt.forceImmediateRender();
+    if (shadowRelevantChanged) {
+      rt.invalidateShadows();
+    }
     const rect = hostRef.current?.getBoundingClientRect();
     const pins = vs.projectCalloutPins(rect?.width || 960, rect?.height || 640);
     setActivePin(pins[0] ?? null);
@@ -327,12 +334,13 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
   }
 
   return (
-    <div
-      data-testid="chronicle-hero-stage"
-      className={`relative h-[460px] w-full overflow-hidden border sm:h-[640px] lg:h-[710px] ${
-        isDaylight ? 'border-[#c4b69f] bg-[#dfe6ee]' : 'border-[#c8a05a]/30 bg-[#191411]'
-      }`}
-    >
+    <div className="relative w-full">
+      <div
+        data-testid="chronicle-hero-stage"
+        className={`relative h-[350px] w-full overflow-hidden border sm:h-[585px] lg:h-[600px] ${
+          isDaylight ? 'border-[#c4b69f] bg-[#dfe6ee]' : 'border-[#c8a05a]/30 bg-[#191411]'
+        }`}
+      >
       <div ref={hostRef} className="h-full w-full" />
 
       {/* Top HUD Ribbon — Zero CSS blur filter (Rule 11), crisp semi-opaque architectural fills */}
@@ -458,8 +466,10 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
         )}
       </div>
 
-      {/* Bottom Interactive 6-Stage Saga Selector Strip (Inside Stage Canvas, NOT position:fixed!) */}
-      <div className="pointer-events-auto absolute bottom-2.5 left-3 right-3 grid grid-cols-2 gap-1.5 font-mono text-[10px] sm:grid-cols-3 lg:grid-cols-6">
+      </div>
+
+      {/* Interactive 6-Stage Saga Selector Strip (Below canvas on <640px mobile, docked inside on >=640px!) */}
+      <div className="pointer-events-auto mt-1.5 grid grid-cols-2 gap-1.5 font-mono text-[10px] sm:absolute sm:bottom-2.5 sm:left-3 sm:right-3 sm:mt-0 sm:grid-cols-3 lg:grid-cols-6">
         {SAGA_STEPS.map((step, idx) => {
           const st = stepStates[step] ?? 'pending';
           const isSelected = selectedStageIndex === idx;
