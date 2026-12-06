@@ -175,6 +175,12 @@ export interface TranslationPack {
     legendLabel: string;
     closeBtn: string;
   };
+  livingWorld: {
+    directorTag: string;
+    autoCycleOn: string;
+    autoCycleOff: string;
+    autoToggleTitle: string;
+  };
 }
 
 export const TRANSLATIONS: Record<Lang, TranslationPack> = {
@@ -363,6 +369,12 @@ export const TRANSLATIONS: Record<Lang, TranslationPack> = {
       legendLabel: "Shortcut Legend",
       closeBtn: "ESC",
     },
+    livingWorld: {
+      directorTag: "LIVING REPLAY",
+      autoCycleOn: "Auto: ON",
+      autoCycleOff: "Auto: OFF",
+      autoToggleTitle: "Toggle automatic 4-phase living world choreography cycle",
+    },
   },
   VI: {
     brandTitle: "CHRONICLE v3.0 // ĐỘNG CƠ THỰC THI BỀN VỮNG",
@@ -548,6 +560,12 @@ export const TRANSLATIONS: Record<Lang, TranslationPack> = {
       langLabel: "Đổi EN / VI",
       legendLabel: "Bảng phím tắt",
       closeBtn: "ESC",
+    },
+    livingWorld: {
+      directorTag: "TÁI CHẠY SỐNG",
+      autoCycleOn: "Tự Động: BẬT",
+      autoCycleOff: "Tự Động: TẮT",
+      autoToggleTitle: "Bật / tắt chu kỳ diễn hoạt 4 pha tự động",
     },
   },
 };

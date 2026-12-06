@@ -2,6 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { SAGA_STEPS, type StepVisualState, type WorkflowStatus } from '../engines/chronicleEngine';
 import {
+  CHRONICLE_ACTIVITY_PHASES,
+  ChronicleActivityDirector,
+  getChroniclePhaseSpec,
+  type ChronicleActivityPhaseId,
+} from '../engines/chronicleActivityDirector';
+import {
   ChronicleVaultScene,
   type CameraPreset,
   type ChronicleSceneInputState,
@@ -94,6 +100,11 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
   const calloutCardRef = useRef<HTMLDivElement | null>(null);
   const prevLightingRef = useRef<LightingPreset>(lightingPreset);
   const prevCutawayRef = useRef<boolean>(cutawayActive);
+  const directorRef = useRef<ChronicleActivityDirector>(
+    new ChronicleActivityDirector('log_append', true),
+  );
+  const [activityPhase, setActivityPhase] = useState<ChronicleActivityPhaseId>('log_append');
+  const [autoCycle, setAutoCycle] = useState<boolean>(true);
   const [webglFailed, setWebglFailed] = useState(false);
   const [activePin, setActivePin] = useState<ProjectedCalloutPin | null>(null);
   const onSelectStageRef = useRef(onSelectStage);
@@ -115,6 +126,7 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
     cameraPreset,
     cutawayActive,
     selectedStageIndex,
+    activityPhase,
     lang,
   });
   sceneInputRef.current = {
@@ -133,7 +145,20 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
     cameraPreset,
     cutawayActive,
     selectedStageIndex,
+    activityPhase,
     lang,
+  };
+
+  const handleSelectActivityPhase = (phaseId: ChronicleActivityPhaseId) => {
+    directorRef.current.setPhase(phaseId, { pauseAutoCycle: true, snapPose: true });
+    setActivityPhase(phaseId);
+    setAutoCycle(false);
+    vaultSceneRef.current?.setActivityPhase(phaseId, true);
+  };
+
+  const handleToggleAutoCycle = () => {
+    const snap = directorRef.current.toggleAutoCycle();
+    setAutoCycle(snap.autoCycle);
   };
 
   useEffect(() => {
@@ -242,6 +267,11 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
     canvas.addEventListener('wheel', onWheel, { passive: false });
 
     runtime.start((dt, elapsedSec, scratch) => {
+      if (dt > 0 && directorRef.current.advance(dt)) {
+        const nextPhase = directorRef.current.getPhaseId();
+        vaultScene.setActivityPhase(nextPhase, false);
+        setActivityPhase(nextPhase);
+      }
       vaultScene.updateFrame(dt, elapsedSec, scratch);
       // Direct DOM transform update for active pin without React setState in rAF (Rule 9!)
       if (calloutCardRef.current) {
@@ -303,6 +333,7 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
     cameraPreset,
     cutawayActive,
     selectedStageIndex,
+    activityPhase,
     lang,
   ]);
 
@@ -324,6 +355,33 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
     ? 'border-[#b9aa92] bg-[#f7f3eb]/92 text-[#1f1a16]'
     : 'border-[#c8a05a]/35 bg-[#16120f]/90 text-[#f3ece0]';
   const hudMutedClass = isDaylight ? 'text-[#5b5045]' : 'text-[#b7a994]';
+  const activePhaseSpec = getChroniclePhaseSpec(activityPhase);
+  const directorTag = lang === 'VI' ? 'TÁI CHẠY SỐNG' : 'LIVING REPLAY';
+  const autoCycleLabel =
+    lang === 'VI'
+      ? autoCycle
+        ? 'Tự Động: BẬT'
+        : 'Tự Động: TẮT'
+      : autoCycle
+        ? 'Auto: ON'
+        : 'Auto: OFF';
+  const autoToggleTitle =
+    lang === 'VI'
+      ? 'Bật / tắt chu kỳ diễn hoạt 4 pha tự động'
+      : 'Toggle automatic 4-phase living world choreography cycle';
+
+  const getPhaseActiveClass = (phaseId: ChronicleActivityPhaseId): string => {
+    if (phaseId === 'worker_crash') {
+      return 'border-rose-400 bg-rose-500 font-bold text-[#19070a]';
+    }
+    if (phaseId === 'event_replay') {
+      return 'border-cyan-300 bg-cyan-400 font-bold text-[#051b24]';
+    }
+    if (phaseId === 'zero_loss_ok') {
+      return 'border-emerald-300 bg-emerald-400 font-bold text-[#051b12]';
+    }
+    return 'border-[#e0b25c] bg-[#c89e52] font-bold text-[#14100d]';
+  };
 
   if (webglFailed) {
     return (
@@ -468,35 +526,116 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
 
       </div>
 
-      {/* Interactive 6-Stage Saga Selector Strip (Below canvas on <640px mobile, docked inside on >=640px!) */}
-      <div className="pointer-events-auto mt-1.5 grid grid-cols-2 gap-1.5 font-mono text-[10px] sm:absolute sm:bottom-2.5 sm:left-3 sm:right-3 sm:mt-0 sm:grid-cols-3 lg:grid-cols-6">
-        {SAGA_STEPS.map((step, idx) => {
-          const st = stepStates[step] ?? 'pending';
-          const isSelected = selectedStageIndex === idx;
-          return (
-            <button
-              key={step}
-              type="button"
-              data-testid={`stage-chip-${idx + 1}`}
-              onClick={() => {
-                onSelectStage(isSelected ? null : idx);
-                if (idx === 2 && !isSelected) {
-                  onCameraPresetChange('crash');
-                }
-              }}
-              className={`flex items-center justify-center gap-1.5 border px-1.5 py-1.5 ${
-                isSelected
-                  ? 'border-[#c89e52] bg-[#c89e52] font-bold text-[#14100d]'
-                  : `${hudCardClass} hover:border-[#c89e52]`
+      {/* Docked Bottom HUD Stack: Durable Execution Living Replay Bar + 6-Stage Saga Selector Strip */}
+      <div className="pointer-events-auto mt-1.5 space-y-1.5 font-mono text-[10px] sm:absolute sm:bottom-2.5 sm:left-3 sm:right-3 sm:mt-0">
+        {/* Wave 18 Interactive Multi-Step Activity Director Bar */}
+        <div
+          data-testid="living-replay-bar"
+          className={`flex flex-wrap items-center justify-between gap-1.5 border px-2 py-1.5 ${hudCardClass}`}
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <span
+              className="h-2 w-2 shrink-0 rounded-full"
+              style={{ backgroundColor: activePhaseSpec.accentHex }}
+            />
+            <span
+              className={`shrink-0 font-bold uppercase tracking-wide ${
+                isDaylight ? 'text-[#6e4c0e]' : 'text-[#d4ae64]'
               }`}
             >
-              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${STAGE_DOT_CLASS[st]}`} />
-              <span className="whitespace-nowrap">
-                0{idx + 1} {step}
-              </span>
+              {directorTag}
+            </span>
+            <span
+              data-testid="living-phase-caption"
+              className={`hidden truncate xl:inline ${hudMutedClass}`}
+            >
+              · {lang === 'VI' ? activePhaseSpec.statusVi : activePhaseSpec.statusEn}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1">
+            {CHRONICLE_ACTIVITY_PHASES.map((phase) => {
+              const isActive = phase.id === activityPhase;
+              return (
+                <button
+                  key={phase.id}
+                  type="button"
+                  data-testid={`living-phase-${phase.id}`}
+                  aria-pressed={isActive}
+                  onClick={() => handleSelectActivityPhase(phase.id)}
+                  className={`inline-flex items-center gap-1 border px-2 py-1 transition-colors ${
+                    isActive
+                      ? getPhaseActiveClass(phase.id)
+                      : `${hudCardClass} hover:border-[#c89e52]`
+                  }`}
+                >
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{
+                      backgroundColor: isActive ? '#14100d' : phase.accentHex,
+                    }}
+                  />
+                  <span className="whitespace-nowrap">
+                    {lang === 'VI' ? phase.labelVi : phase.labelEn}
+                  </span>
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              data-testid="living-auto-cycle-btn"
+              aria-pressed={autoCycle}
+              title={autoToggleTitle}
+              onClick={handleToggleAutoCycle}
+              className={`inline-flex items-center gap-1 border px-2 py-1 font-semibold uppercase ${
+                autoCycle
+                  ? isDaylight
+                    ? 'border-emerald-700/60 bg-emerald-700/15 text-emerald-950'
+                    : 'border-emerald-400/60 bg-emerald-500/20 text-emerald-300'
+                  : `${hudCardClass} ${hudMutedClass} hover:border-[#c89e52]`
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  autoCycle ? 'bg-emerald-400' : 'bg-slate-500'
+                }`}
+              />
+              <span className="whitespace-nowrap">{autoCycleLabel}</span>
             </button>
-          );
-        })}
+          </div>
+        </div>
+
+        {/* Interactive 6-Stage Saga Selector Strip */}
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6">
+          {SAGA_STEPS.map((step, idx) => {
+            const st = stepStates[step] ?? 'pending';
+            const isSelected = selectedStageIndex === idx;
+            return (
+              <button
+                key={step}
+                type="button"
+                data-testid={`stage-chip-${idx + 1}`}
+                onClick={() => {
+                  onSelectStage(isSelected ? null : idx);
+                  if (idx === 2 && !isSelected) {
+                    onCameraPresetChange('crash');
+                  }
+                }}
+                className={`flex items-center justify-center gap-1.5 border px-1.5 py-1.5 ${
+                  isSelected
+                    ? 'border-[#c89e52] bg-[#c89e52] font-bold text-[#14100d]'
+                    : `${hudCardClass} hover:border-[#c89e52]`
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${STAGE_DOT_CLASS[st]}`} />
+                <span className="whitespace-nowrap">
+                  0{idx + 1} {step}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

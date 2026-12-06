@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { SAGA_STEPS, type StepVisualState, type WorkflowStatus } from '../engines/chronicleEngine';
+import type { ChronicleActivityPhaseId } from '../engines/chronicleActivityDirector';
 import {
   AtelierSoftboxPMREM,
   ClinicalDaylightPMREM,
   ObsidianLabPMREM,
   type StudioPmremRig,
 } from './proceduralPmrem';
+import { LivingChronicleActors } from './livingChronicleActors';
 import {
   DisposableRegistry,
   createArchitecturalConcretePbr,
@@ -48,6 +50,7 @@ export interface ChronicleSceneInputState {
   cameraPreset: CameraPreset;
   cutawayActive: boolean;
   selectedStageIndex: number | null;
+  activityPhase?: ChronicleActivityPhaseId;
   lang: 'EN' | 'VI';
 }
 
@@ -267,6 +270,7 @@ export class ChronicleVaultScene {
   private readonly zombieProbeMat: THREE.MeshStandardMaterial;
   private readonly hashBlockInstances: THREE.InstancedMesh;
   private readonly timerTeethInstances: THREE.InstancedMesh;
+  private readonly livingActors: LivingChronicleActors;
 
   private calloutAnchors: CalloutAnchor[] = [];
   private hoveredStageIndex: number | null = null;
@@ -488,6 +492,15 @@ export class ChronicleVaultScene {
     const shuttle = this.buildWorkerShuttle();
     this.workerShuttle = shuttle.group;
     this.workerOrbMat = shuttle.orbMat;
+
+    // Wave 18 Living World Ensemble: Principal SRE Architect, Event-Replay Console,
+    // Crash-Recovery Worker Pod, Deterministic Replay Wave Rings & Idempotency Guard Beam
+    this.livingActors = new LivingChronicleActors({
+      bronzeMat: this.bronzeMat,
+      brassMat: this.brassMat,
+      titaniumMat: this.titaniumMat,
+    });
+    this.scene.add(this.livingActors.rootGroup);
 
     this.applyLightingPreset(initialState.lightingPreset, renderer, true);
     this.setCameraPreset(initialState.cameraPreset, true);
@@ -1290,9 +1303,17 @@ export class ChronicleVaultScene {
     this.hoveredStageIndex = stageIndex;
   }
 
+  public setActivityPhase(phaseId: ChronicleActivityPhaseId, snapPose = false): void {
+    this.livingActors.setPhase(phaseId, snapPose);
+  }
+
   public syncStateToScene(state: ChronicleSceneInputState, renderer: THREE.WebGLRenderer): void {
     this.currentState = state;
     this.applyLightingPreset(state.lightingPreset, renderer, false);
+    this.livingActors.setLightingPreset(state.lightingPreset);
+    if (state.activityPhase) {
+      this.livingActors.setPhase(state.activityPhase, false);
+    }
     if (state.cameraPreset !== this.lastCameraPreset) {
       this.setCameraPreset(state.cameraPreset, false);
     }
@@ -1303,6 +1324,7 @@ export class ChronicleVaultScene {
     this.sectionController.update(0.45, 14.0);
 
     const ws = state.workflowStatus;
+    const activePhase = state.activityPhase ?? 'log_append';
     const hasReplayed = Object.values(state.stepStates).some((s) => s === 'replayed');
     const isRollback = ws === 'COMPENSATED' || ws === 'COMPENSATING';
     const isFaulted = ws === 'CRASHED' || !state.hashChainValid;
@@ -1310,13 +1332,16 @@ export class ChronicleVaultScene {
     let busMode = 0.0;
     let busDir = 1.0;
     let busSpeed = 1.45;
-    if (isFaulted) {
+    if (isFaulted || activePhase === 'worker_crash') {
       busMode = 3.0;
       busSpeed = 2.1;
     } else if (isRollback) {
       busMode = 2.0;
       busDir = -1.0;
       busSpeed = 2.25;
+    } else if (activePhase === 'event_replay') {
+      busMode = 1.0;
+      busSpeed = 2.2;
     } else if (hasReplayed) {
       busMode = 1.0;
       busSpeed = 1.75;
@@ -1328,7 +1353,13 @@ export class ChronicleVaultScene {
 
     this.rollbackWaveMat.uniforms.uWaveMode.value = busMode;
     this.rollbackWaveMat.uniforms.uDirection.value = busDir;
-    this.rollbackWaveMat.uniforms.uIntensity.value = isRollback ? 1.55 : isFaulted ? 1.05 : 0.72;
+    this.rollbackWaveMat.uniforms.uIntensity.value = isRollback
+      ? 1.55
+      : activePhase === 'event_replay'
+        ? 1.32
+        : isFaulted || activePhase === 'worker_crash'
+          ? 1.08
+          : 0.72;
 
     this.eventTapeMat.uniforms.uTampered.value = state.hashChainValid ? 0.0 : 1.0;
     this.eventTapeMat.uniforms.uTamperPos.value = state.brokenAtSeqId
@@ -1463,6 +1494,9 @@ export class ChronicleVaultScene {
 
     const targetAngle = -(this.currentState.activeTimerSlot / 64) * Math.PI * 2;
     this.timerNeedleGroup.rotation.y = dampValue(this.timerNeedleGroup.rotation.y, targetAngle, 6.0, dt);
+
+    // Update Wave 18 Living World Actors (SRE Engineer, Replay Console, Worker Pod, Replay Waves, Guard Beams)
+    this.livingActors.update(dt, elapsedSec);
   }
 
   public projectCalloutPins(viewportWidth: number, viewportHeight: number): ProjectedCalloutPin[] {
@@ -1479,6 +1513,7 @@ export class ChronicleVaultScene {
   }
 
   public dispose(): void {
+    this.livingActors.dispose();
     this.registry.disposeAll();
   }
 }
