@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  BookOpen,
   Database,
   Play,
   RefreshCw,
@@ -36,6 +37,7 @@ import type { Lang } from "./i18n/translations";
 
 const ChronicleVaultStage3D = lazy(() => import("./components/ChronicleVaultStage3D"));
 const DeepWorkbench = lazy(() => import("./components/DeepWorkbench"));
+const ProjectDocsDrawer = lazy(() => import("./components/ProjectDocsDrawer"));
 
 const BOOT_STATUS_EN =
   "Boot trace verified: WF-BOOT-DEMO crashed at Step 3, replayed 2 log-cached steps, committed 4 live steps (0 duplicate debits).";
@@ -70,6 +72,13 @@ export default function App() {
   const [stagePaused, setStagePaused] = useState(false);
   const [cameraResetTick, setCameraResetTick] = useState(0);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
+  const [docsMounted, setDocsMounted] = useState(false);
+
+  const handleOpenDocs = useCallback(() => {
+    setDocsMounted(true);
+    setDocsOpen(true);
+  }, []);
 
   // Rule 5: Defer Deep Workbench chunk +200ms post-hero so T=0 loads <= 4 eager chunks
   const [mountWorkbench, setMountWorkbench] = useState(false);
@@ -188,7 +197,10 @@ export default function App() {
     setTimerResult(bootTimer);
     setFencingResult(bootFencing);
 
-    const deferId = setTimeout(() => setMountWorkbench(true), 200);
+    const deferId = setTimeout(() => {
+      setMountWorkbench(true);
+      setDocsMounted(true);
+    }, 200);
     return () => clearTimeout(deferId);
   }, []);
 
@@ -499,6 +511,7 @@ export default function App() {
       "ADR",
     ];
     const onKeyDown = (e: KeyboardEvent) => {
+      if (docsOpen) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -533,7 +546,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [docsOpen]);
 
   const activeAccount = accounts.find((a) => a.accountId === accountId) ?? accounts[0];
   const pendingOutboxCount = outbox.filter((m) => m.state === "PENDING").length;
@@ -628,6 +641,16 @@ export default function App() {
               className="hidden border border-[#c8a05a]/45 px-2 py-1 font-semibold hover:border-[#c89e52] sm:inline-flex"
             >
               {lang === "VI" ? "Bàn Kỹ Thuật" : "Deep Workbench"}
+            </button>
+
+            <button
+              type="button"
+              data-testid="project-docs-launcher"
+              onClick={handleOpenDocs}
+              className={`inline-flex items-center gap-1 border px-2 py-1 font-semibold ${brassBtnClass}`}
+            >
+              <BookOpen className="h-3 w-3 shrink-0" />
+              <span>{lang === "VI" ? "Tài Liệu" : "Docs & Tech"}</span>
             </button>
 
             <button
@@ -1004,6 +1027,18 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Lazy-Loaded Embedded 4-Doc Technical Dossier Reader (0% GPU while open) */}
+      {docsMounted && (
+        <Suspense fallback={null}>
+          <ProjectDocsDrawer
+            open={docsOpen}
+            onClose={() => setDocsOpen(false)}
+            lang={lang}
+            lightingPreset={lightingPreset}
+          />
+        </Suspense>
       )}
     </div>
   );
