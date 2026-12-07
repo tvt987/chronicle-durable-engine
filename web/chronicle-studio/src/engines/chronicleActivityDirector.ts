@@ -15,9 +15,11 @@ export interface ChronicleDirectorPose {
   guardBeamIntensity: number;
   vaultSealIntensity: number;
   verificationCrownScale: number;
-  engineerAlertness: number;
-  engineerConsoleReach: number;
-  engineerCelebrate: number;
+  stylusSweepSpeed: number;
+  stylusRewindArc: number;
+  chronometerGearRpm: number;
+  pneumaticRailDir: number;
+  craneEngageDepth: number;
 }
 
 export interface ChronicleActivityPhaseSpec {
@@ -56,9 +58,9 @@ export const CHRONICLE_ACTIVITY_PHASES: readonly ChronicleActivityPhaseSpec[] = 
     badgeEn: 'APPEND-ONLY',
     badgeVi: 'CHỈ GHI',
     statusEn:
-      'Golden event packets flow steadily into immutable SHA-256 ledger rings as SRE monitors throughput.',
+      'Brass WAL-recorder stylus engraves SHA-256 drums while pneumatic capsules glide across all 6 stages.',
     statusVi:
-      'Gói sự kiện vàng chảy đều vào vòng sổ cái SHA-256 bất biến dưới giám sát của kỹ sư SRE.',
+      'Tay khắc đồng thau WAL ghi dấu trống SHA-256 khi khoang sự kiện khí nén trượt dọc 6 buồng.',
     durationSec: 6.5,
     accentHex: '#d8b268',
     primaryColorHex: 0xd8b268,
@@ -74,9 +76,11 @@ export const CHRONICLE_ACTIVITY_PHASES: readonly ChronicleActivityPhaseSpec[] = 
       guardBeamIntensity: 0.72,
       vaultSealIntensity: 0.52,
       verificationCrownScale: 0.18,
-      engineerAlertness: 0.25,
-      engineerConsoleReach: 0.48,
-      engineerCelebrate: 0.0,
+      stylusSweepSpeed: 1.0,
+      stylusRewindArc: 0.12,
+      chronometerGearRpm: 1.0,
+      pneumaticRailDir: 1.0,
+      craneEngageDepth: 0.36,
     },
   },
   {
@@ -87,9 +91,9 @@ export const CHRONICLE_ACTIVITY_PHASES: readonly ChronicleActivityPhaseSpec[] = 
     badgeEn: 'SIGKILL ALERT',
     badgeVi: 'CẢNH BÁO SẬP',
     statusEn:
-      'Faulted worker pod flashes crimson alert ring; SRE engages instant deterministic recovery console.',
+      'SIGKILL @ Step 3: WAL stylus reverses into amber rewind arc; failover relay crane clamps DebitLedger.',
     statusVi:
-      'Pod worker gặp sự cố nhấp nháy vòng cảnh báo đỏ; kỹ sư kích hoạt bảng khôi phục tức thì.',
+      'SIGKILL Bước 3: Tay khắc WAL bật cung tua hổ phách; cần cẩu dự phòng khóa chặt buồng DebitLedger.',
     durationSec: 6.0,
     accentHex: '#ef4444',
     primaryColorHex: 0xef4444,
@@ -105,9 +109,11 @@ export const CHRONICLE_ACTIVITY_PHASES: readonly ChronicleActivityPhaseSpec[] = 
       guardBeamIntensity: 0.42,
       vaultSealIntensity: 0.28,
       verificationCrownScale: 0.0,
-      engineerAlertness: 1.0,
-      engineerConsoleReach: 1.0,
-      engineerCelebrate: 0.0,
+      stylusSweepSpeed: -1.35,
+      stylusRewindArc: 1.0,
+      chronometerGearRpm: -1.45,
+      pneumaticRailDir: -0.45,
+      craneEngageDepth: 1.0,
     },
   },
   {
@@ -118,9 +124,9 @@ export const CHRONICLE_ACTIVITY_PHASES: readonly ChronicleActivityPhaseSpec[] = 
     badgeEn: '0 DUP REPLAY',
     badgeVi: '0 TRÙNG LẶP',
     statusEn:
-      'Blazing cyan-gold replay wave sweeps checkpoint rings restoring exact state with 0 duplicate calls.',
+      'Chronometer gears rewind & replay Step 3 in cyan-gold while pneumatic capsules verify 0 duplicate calls.',
     statusVi:
-      'Sóng tái chạy lam-vàng quét qua vòng snapshot phục hồi chính xác trạng thái với 0 lệnh trùng.',
+      'Bánh răng đồng hồ tua và tái chạy Bước 3 màu lam-vàng, khoang khí nén xác thực 0 lệnh trùng.',
     durationSec: 6.5,
     accentHex: '#22d3ee',
     primaryColorHex: 0x22d3ee,
@@ -136,9 +142,11 @@ export const CHRONICLE_ACTIVITY_PHASES: readonly ChronicleActivityPhaseSpec[] = 
       guardBeamIntensity: 1.32,
       vaultSealIntensity: 1.05,
       verificationCrownScale: 0.62,
-      engineerAlertness: 0.62,
-      engineerConsoleReach: 0.86,
-      engineerCelebrate: 0.28,
+      stylusSweepSpeed: -1.85,
+      stylusRewindArc: 0.88,
+      chronometerGearRpm: -2.2,
+      pneumaticRailDir: 1.45,
+      craneEngageDepth: 0.84,
     },
   },
   {
@@ -149,9 +157,9 @@ export const CHRONICLE_ACTIVITY_PHASES: readonly ChronicleActivityPhaseSpec[] = 
     badgeEn: '100% DURABLE',
     badgeVi: 'BỀN VỮNG 100%',
     statusEn:
-      'Emerald verification crown glows above vault and console as SRE logs 100% deterministic durability.',
+      'Emerald verification crowns & brass chronometer escapement lock 100% deterministic durability.',
     statusVi:
-      'Vương miện xác thực lục bảo tỏa sáng trên hầm và bảng điều khiển, xác nhận toàn vẹn 100%.',
+      'Vương miện lục bảo cùng bộ thoát đồng hồ đồng thau chốt toàn vẹn xác định 100% không mất mát.',
     durationSec: 6.0,
     accentHex: '#10b981',
     primaryColorHex: 0x10b981,
@@ -167,9 +175,11 @@ export const CHRONICLE_ACTIVITY_PHASES: readonly ChronicleActivityPhaseSpec[] = 
       guardBeamIntensity: 1.4,
       vaultSealIntensity: 1.45,
       verificationCrownScale: 1.0,
-      engineerAlertness: 0.18,
-      engineerConsoleReach: 0.34,
-      engineerCelebrate: 1.0,
+      stylusSweepSpeed: 0.72,
+      stylusRewindArc: 0.0,
+      chronometerGearRpm: 0.85,
+      pneumaticRailDir: 1.0,
+      craneEngageDepth: 0.48,
     },
   },
 ] as const;
@@ -202,9 +212,11 @@ function clonePose(src: Readonly<ChronicleDirectorPose>): ChronicleDirectorPose 
     guardBeamIntensity: src.guardBeamIntensity,
     vaultSealIntensity: src.vaultSealIntensity,
     verificationCrownScale: src.verificationCrownScale,
-    engineerAlertness: src.engineerAlertness,
-    engineerConsoleReach: src.engineerConsoleReach,
-    engineerCelebrate: src.engineerCelebrate,
+    stylusSweepSpeed: src.stylusSweepSpeed,
+    stylusRewindArc: src.stylusRewindArc,
+    chronometerGearRpm: src.chronometerGearRpm,
+    pneumaticRailDir: src.pneumaticRailDir,
+    craneEngageDepth: src.craneEngageDepth,
   };
 }
 
@@ -226,10 +238,11 @@ function dampPose(
   current.vaultSealIntensity += (target.vaultSealIntensity - current.vaultSealIntensity) * alpha;
   current.verificationCrownScale +=
     (target.verificationCrownScale - current.verificationCrownScale) * alpha;
-  current.engineerAlertness += (target.engineerAlertness - current.engineerAlertness) * alpha;
-  current.engineerConsoleReach +=
-    (target.engineerConsoleReach - current.engineerConsoleReach) * alpha;
-  current.engineerCelebrate += (target.engineerCelebrate - current.engineerCelebrate) * alpha;
+  current.stylusSweepSpeed += (target.stylusSweepSpeed - current.stylusSweepSpeed) * alpha;
+  current.stylusRewindArc += (target.stylusRewindArc - current.stylusRewindArc) * alpha;
+  current.chronometerGearRpm += (target.chronometerGearRpm - current.chronometerGearRpm) * alpha;
+  current.pneumaticRailDir += (target.pneumaticRailDir - current.pneumaticRailDir) * alpha;
+  current.craneEngageDepth += (target.craneEngageDepth - current.craneEngageDepth) * alpha;
 }
 
 export class ChronicleActivityDirector {

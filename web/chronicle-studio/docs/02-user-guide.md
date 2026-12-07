@@ -24,7 +24,7 @@ Thanh tiêu đề phía trên (Top Masthead) cung cấp các nút tác vụ nhan
 ## 2. Điều Khiển Sân Khấu 3D Vault Hall / 3D Stage Controls
 
 ### 2.1 Camera, Xoay, Thu Phóng & Chọn Bước Saga
-- **Xoay góc nhìn (Orbit)**: Nhấn giữ chuột trái và kéo trên sân khấu 3D để xoay mượt quanh 6 buồng Saga, hầm băng sự kiện ngầm và khu vực kỹ sư SRE.
+- **Xoay góc nhìn (Orbit)**: Nhấn giữ chuột trái và kéo trên sân khấu 3D để xoay mượt quanh 6 buồng Saga, hầm băng sự kiện ngầm, tay khắc WAL đồng thau và giàn ray khoang sự kiện khí nén.
 - **Thu phóng (Zoom)**: Giữ `Ctrl` / `Meta` / `Alt` + cuộn chuột, hoặc bấm cặp nút `+` / `-` ở góc trên phải khung 3D. Cuộn chuột thông thường (không giữ phím bổ trợ) luôn cuộn trang mượt mà, không bao giờ gây bẫy cuộn (zero scroll-trap).
 - **Chọn buồng kiểm tra (Raycast & Precision Callout Pin)**: Di chuột hoặc nhấp trực tiếp vào bất kỳ buồng 3D nào (hoặc bấm 6 thẻ `01 ReserveFunds` .. `06 EmitReceipt` dưới đáy sân khấu) để ghim thẻ thông số chi tiết. Nhấp vào `03 DebitLedger` sẽ tự động chuyển camera về góc cận cảnh `Step-3`.
 - **Tạm dừng / Tiếp tục 3D**: Nhấp vào nhãn thông số `60 FPS` ở góc trên phải hoặc nhấn phím `Space`.
@@ -45,14 +45,14 @@ Thanh tiêu đề phía trên (Top Masthead) cung cấp các nút tác vụ nhan
 
 ## 3. Thanh Diễn Hoạt Thế Giới Sống 4 Pha / Living World Choreography Bar
 
-Phía trên dải 6 chip Saga là thanh **`LIVING REPLAY` / `TÁI CHẠY SỐNG`** điều khiển 4 pha diễn hoạt đồng bộ giữa Kỹ sư SRE, Worker Pod, sóng tái chạy và vương miện xác thực:
+Phía trên dải 6 chip Saga là thanh **`LIVING REPLAY` / `TÁI CHẠY SỐNG`** điều khiển 4 pha diễn hoạt đồng bộ giữa Tay Khắc WAL Đồng Thau, Giàn Ray Khoang Sự Kiện Khí Nén, Cần Cẩu Dự Phòng, Worker Pod và vương miện xác thực:
 
 | Pha / Phase | Thời Lượng | Màu Chủ Đạo | Diễn Biến Trực Quan 3D / 3D Choreography |
 | :--- | :--- | :--- | :--- |
-| **1. `Log Append` (`Ghi Nhật Ký Bền Vững`)** | `6.5s` | Vàng đồng (`#d8b268`) | Các gói sự kiện vàng chảy đều vào vòng sổ cái SHA-256; kỹ sư SRE theo dõi và thao tác ổn định trên bàn console. |
-| **2. `Worker Crash` (`Mô Phỏng Sập Node`)** | `6.0s` | Đỏ thẫm (`#ef4444`) | Worker Pod nghiêng lệch, rung giật và phát vòng cảnh báo đỏ; 3 vòng sóng kẹp chặt quanh Bước 3 (`DebitLedger`); kỹ sư chuyển sang trạng thái khẩn cấp. |
-| **3. `Event Replay` (`Tái Chạy Từ Snapshot`)** | `6.5s` | Lam sáng (`#22d3ee`) | Sóng tái chạy lam-vàng tốc độ cao quét dọc 6 buồng; vòng quét phục hồi chạy dọc thân Worker Pod; khôi phục chính xác trạng thái với 0 lệnh trùng. |
-| **4. `Zero-Loss OK` (`Khôi Phục Toàn Vẹn`)** | `6.0s` | Lục bảo (`#10b981`) | 3 vương miện xác thực lục bảo tỏa sáng trên Bước 3, Worker Pod và Console; kỹ sư nâng cao Audit Tablet xác nhận toàn vẹn 100%. |
+| **1. `Log Append` (`Ghi Nhật Ký Bền Vững`)** | `6.5s` | Vàng đồng (`#d8b268`) | Các gói sự kiện vàng chảy đều vào vòng sổ cái SHA-256; tay khắc đồng thau WAL quét đầu bút quang học lục bảo/vàng và 3 khoang sự kiện khí nén trượt đều qua 6 trống. |
+| **2. `Worker Crash` (`Mô Phỏng Sập Node`)** | `6.0s` | Đỏ thẫm (`#ef4444`) | Worker Pod nghiêng lệch, rung giật và phát vòng cảnh báo đỏ; tay khắc WAL bật cung tua hổ phách, bộ bánh răng chronometer đảo chiều và cần cẩu dự phòng khóa chặt Bước 3 (`DebitLedger`). |
+| **3. `Event Replay` (`Tái Chạy Từ Snapshot`)** | `6.5s` | Lam sáng (`#22d3ee`) | Sóng tái chạy lam-vàng tốc độ cao quét dọc 6 buồng; bánh răng chronometer tua tốc độ cao và khoang khí nén xác thực phục hồi trạng thái với 0 lệnh trùng. |
+| **4. `Zero-Loss OK` (`Khôi Phục Toàn Vẹn`)** | `6.0s` | Lục bảo (`#10b981`) | 3 vương miện xác thực lục bảo tỏa sáng trên Bước 3, Worker Pod và Console; bộ thoát đồng hồ đồng thau chốt toàn vẹn 100%. |
 
 - Nhấp trực tiếp vào bất kỳ pha nào để nhảy tức thì tới pha đó và chuyển sang chế độ thủ công (`Auto: OFF`).
 - Nhấp nút **`Auto: ON` / `Tự Động: BẬT`** để bật lại chu kỳ diễn hoạt tự động liên tục.

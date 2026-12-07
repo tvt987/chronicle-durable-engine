@@ -449,8 +449,25 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
         audioFoleyRef.current?.playCue('saga_compensation', 1.0);
       } else if (workflowStatus === 'CRASHED') {
         audioFoleyRef.current?.playCue('worker_crash', 1.0);
+        directorRef.current.setPhase('worker_crash', { pauseAutoCycle: true, snapPose: false });
+        vs.setActivityPhase('worker_crash', false);
+        startTransition(() => {
+          setActivityPhase('worker_crash');
+          setAutoCycle(false);
+        });
       } else if (workflowStatus === 'COMPLETED') {
-        audioFoleyRef.current?.playCue('checkpoint_commit', 0.9);
+        const nextPhase: ChronicleActivityPhaseId =
+          prevWorkflowStatus === 'CRASHED' ? 'event_replay' : 'zero_loss_ok';
+        audioFoleyRef.current?.playCue(
+          prevWorkflowStatus === 'CRASHED' ? 'replay_shimmer' : 'checkpoint_commit',
+          0.95,
+        );
+        directorRef.current.setPhase(nextPhase, { pauseAutoCycle: true, snapPose: false });
+        vs.setActivityPhase(nextPhase, false);
+        startTransition(() => {
+          setActivityPhase(nextPhase);
+          setAutoCycle(false);
+        });
       }
     }
     if (!prevFencingRejected && lastFencingRejected) {

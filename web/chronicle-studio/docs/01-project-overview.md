@@ -64,15 +64,15 @@ Chronicle là một **monorepo tham chiếu đa ngôn ngữ (polyglot reference 
 
 ---
 
-## 4. Thế Giới Sống 3D Trong Hầm Chronicle / Wave 18 Living World 3D Actors
+## 4. Thế Giới Sống 3D Trong Hầm Chronicle / Horological Vault Automata 3D
 
-Sân khấu 3D `ChronicleVaultStage3D` dựng nên **Chronicle Durable Saga Vault Hall** có chiều sâu kiến trúc và chuyển động sống thực thụ do `ChronicleActivityDirector` cùng `LivingChronicleActors` điều khiển (**0 PointLights**, không cấp phát bộ nhớ trong vòng lặp `rAF`):
+Sân khấu 3D `ChronicleVaultStage3D` dựng nên **Chronicle Durable Saga Vault Hall** với hệ máy đồng hồ cơ học Thụy Sĩ bằng đồng thau và đá obsidian do `ChronicleActivityDirector` cùng `LivingChronicleActors` điều khiển (**0 PointLights**, không cấp phát bộ nhớ trong vòng lặp `rAF`):
 
-- **Principal Reliability Engineer (Kỹ Sư SRE Trưởng 3D)**: Đứng trên hành lang đá travertine phía trước bên trái trong bộ đồng phục xanh navy viền vàng đồng, khuôn mặt 3D biểu cảm (chớp mắt định kỳ mỗi `3.7s`, nghiêng đầu quan sát giữa bàn điều khiển và hầm sự kiện), tai nghe chiến thuật có đèn LED đổi màu theo pha, tay trái thao tác bàn phím console và tay phải cầm `Audit Tablet` nâng lên xác nhận khi đạt trạng thái toàn vẹn 100%.
-- **Illuminated Event Log & Snapshot Console**: Bàn điều khiển 4 phím pha phát sáng (Vàng / Đỏ / Lam / Lục Bảo), màn hình canvas hiển thị dải checkpoint SHA-256 6 bước kèm sóng tái chạy, và vòng hologram xoay phía trên.
+- **Articulated Horological Brass WAL-Recorder Stylus Arm & Spinning SHA-256 Chronometer Gear (Tay Khắc WAL Đồng Thau & Bộ Bánh Răng Chronometer SHA-256)**: Lắp đặt trên bệ bát giác đá obsidian cạnh Bảng Replay, trang bị bánh răng chủ 20 răng ăn khớp bánh răng thoát 12 răng và bánh xe cân bằng dao động cơ học; cánh tay khắc 3 trục đưa đầu bút quang học lục bảo/vàng quét dấu lên trống sự kiện đang chạy, và lập tức đảo chiều tạo cung tua hổ phách khi gặp `2. SIGKILL @ Step 3` hoặc `3. Reboot & Replay Log`.
+- **Automated Event-Capsule Pneumatic Rail Shuttle & Self-Healing Failover Relay Crane (Ray Khoang Sự Kiện Khí Nén & Cần Cẩu Dự Phòng Tự Phục Hồi)**: Giàn ray dẫn hướng đồng thau trên cao nối xuyên suốt cả 6 trống Saga với 3 khoang sự kiện đồng thau-lam trượt mượt trong ống chân không thạch anh khói, cùng cần cẩu dự phòng 3 ngàm tự động khóa chặt Bước 3 khi sập node và đảo chiều mượt từ phải sang trái trong pha hoàn tác LIFO Saga Compensation.
+- **Illuminated WAL Recorder & Replay Console**: Bàn điều khiển 4 phím pha phát sáng (Vàng / Đỏ / Lam / Lục Bảo), màn hình canvas hiển thị dải trống checkpoint SHA-256 6 bước kèm sóng tái chạy, và vòng hologram xoay phía trên.
 - **Crash-Recovery Worker Pod**: Buồng worker nổi trên bệ bát giác với vỏ trụ thạch anh, hai vòng con quay hồi chuyển, vòng cảnh báo đỏ bung rộng khi gặp `SIGKILL` và vòng quét phục hồi màu lam quét dọc thân pod khi tái chạy từ snapshot.
-- **Deterministic Replay Wave Rings & Streaming Event Packets**: 3 vòng sóng tái chạy quét dọc cầu 6 bước cùng 18 gói sự kiện (`InstancedMesh`, 1 draw call) chạy dọc đường bus quang học và 2 tia bảo vệ idempotency (`Idempotency Guard Beams`).
-- **Snapshot Vault Seal Crowns**: 3 vương miện niêm phong mật mã xoay phía trên Bước 3 (`DebitLedger`), Worker Pod và Console khi xác thực hoàn tất 0 mất mát.
+- **Deterministic Replay Wave Rings & Snapshot Vault Seal Crowns**: 3 vòng sóng tái chạy quét dọc cầu 6 bước, 18 gói sự kiện (`InstancedMesh`, 1 draw call) chạy dọc đường bus quang học, 2 tia bảo vệ idempotency và 3 vương miện niêm phong mật mã xác thực 0 mất mát.
 
 ---
 

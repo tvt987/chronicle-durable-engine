@@ -28,7 +28,7 @@
 
 ### 1.5 Kiến Trúc Frontend React 19, UX & Kể Chuyện Tương Tác (Frontend & Interactive Storytelling)
 - **Kiến trúc React 19 + TypeScript 5.8 + Tailwind v4**: Chia nhỏ mã nguồn có kỷ luật (`React.lazy`, `Suspense`, Vite `manualChunks`), bảo đảm lần vẽ đầu tiên `T=0` không bị chặn bởi WASM hay module phân tích nặng.
-- **Đạo diễn trạng thái xác định (Finite-State Choreography)**: Thiết kế `ChronicleActivityDirector` với nội suy hàm mũ bất biến khung hình (`1 - exp(-speed * dt)`, `dt <= 0.05s`) điều khiển đồng bộ 4 pha diễn hoạt Thế Giới Sống và nhân vật 3D.
+- **Đạo diễn trạng thái xác định (Finite-State Choreography)**: Thiết kế `ChronicleActivityDirector` với nội suy hàm mũ bất biến khung hình (`1 - exp(-speed * dt)`, `dt <= 0.05s`) điều khiển đồng bộ 4 pha diễn hoạt Thế Giới Sống và hệ cơ cấu đồng hồ 3D.
 - **Trình đọc tài liệu thuần JSX & Song ngữ 100%**: Tự xây dựng bộ phân tích Markdown sang React JSX thuần (không dùng mã HTML thô), bảo toàn đối xứng 100% khóa dịch `EN / VI` (`110+` khóa đã kiểm thử tự động), hỗ trợ phím tắt toàn cục có bộ lọc bảo vệ ô nhập liệu và CSS chống bẫy cuộn (`overflow-x: clip`, `.scroll-contain`).
 
 ### 1.6 Bảo Mật, Kiểm Thử Đa Tầng & Kỷ Luật Chất Lượng (Security & QA Engineering)

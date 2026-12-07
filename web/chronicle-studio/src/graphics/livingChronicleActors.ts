@@ -4,6 +4,7 @@ import {
   CHRONICLE_ACTIVITY_PHASES,
   type ChronicleActivityPhaseId,
 } from '../engines/chronicleActivityDirector';
+import type { WorkflowStatus } from '../engines/chronicleEngine';
 import { DisposableRegistry } from './proceduralPbrFoundry';
 import type { LightingPreset } from './chronicleVaultScene';
 
@@ -13,6 +14,13 @@ export interface LivingChronicleActorsMaterials {
   titaniumMat: THREE.MeshStandardMaterial;
 }
 
+export interface ChronicleWorkflowVisualContext {
+  workflowStatus: WorkflowStatus;
+  activeStageIndex: number;
+  hasReplayed: boolean;
+  hashChainValid: boolean;
+}
+
 interface ReplayWaveRing {
   mesh: THREE.Mesh;
   mat: THREE.MeshStandardMaterial;
@@ -20,17 +28,24 @@ interface ReplayWaveRing {
   baseRadius: number;
 }
 
+interface PneumaticCapsuleUnit {
+  group: THREE.Group;
+  coreMat: THREE.MeshStandardMaterial;
+  phaseOffset: number;
+}
+
+const STAGE_SPACING = 2.38;
+const STAGE_START_X = -5.95;
+
 function createConsoleScreenTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    // Deep warm obsidian architectural backdrop
     ctx.fillStyle = '#0c131d';
     ctx.fillRect(0, 0, 512, 256);
 
-    // Subtle telemetry grid
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
     ctx.lineWidth = 1;
     for (let x = 24; x < 512; x += 32) {
@@ -46,30 +61,27 @@ function createConsoleScreenTexture(): THREE.CanvasTexture {
       ctx.stroke();
     }
 
-    // Outer chamfer-accent frame
     ctx.strokeStyle = '#d8b268';
     ctx.lineWidth = 3;
     ctx.strokeRect(8, 8, 496, 240);
 
-    // Header bar
     ctx.fillStyle = '#182436';
     ctx.fillRect(10, 10, 492, 34);
     ctx.fillStyle = '#f4d078';
     ctx.font = '700 16px "Consolas", monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('CHRONICLE // EVENT LOG & SNAPSHOT CONSOLE', 22, 27);
+    ctx.fillText('CHRONICLE // WAL RECORDER & REPLAY CONSOLE', 22, 27);
 
     ctx.fillStyle = '#34d399';
     ctx.font = '700 13px "Consolas", monospace';
     ctx.textAlign = 'right';
     ctx.fillText('0 DUP SEAL', 488, 27);
 
-    // SHA-256 Immutable Ledger Event Strip
     ctx.textAlign = 'left';
     ctx.fillStyle = '#94a3b8';
     ctx.font = '600 12px "Consolas", monospace';
-    ctx.fillText('IMMUTABLE SHA-256 CHECKPOINT RING', 22, 62);
+    ctx.fillText('IMMUTABLE SHA-256 CHECKPOINT DRUMS', 22, 62);
 
     const blocks = ['#01', '#02', '#03', '#04', '#05', '#06'];
     blocks.forEach((lbl, i) => {
@@ -85,11 +97,10 @@ function createConsoleScreenTexture(): THREE.CanvasTexture {
       ctx.fillText(lbl, bx + 34, 92);
     });
 
-    // Deterministic Replay Waveform
     ctx.textAlign = 'left';
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '600 12px "Consolas", monospace';
-    ctx.fillText('DETERMINISTIC REPLAY WAVE & IDEMPOTENCY GUARD', 22, 134);
+    ctx.fillText('HOROLOGICAL ESCAPEMENT & PNEUMATIC RELAY', 22, 134);
 
     ctx.strokeStyle = '#22d3ee';
     ctx.lineWidth = 3;
@@ -102,7 +113,6 @@ function createConsoleScreenTexture(): THREE.CanvasTexture {
     }
     ctx.stroke();
 
-    // Right status box
     ctx.fillStyle = 'rgba(216, 178, 104, 0.16)';
     ctx.fillRect(344, 146, 146, 78);
     ctx.strokeStyle = '#d8b268';
@@ -117,7 +127,6 @@ function createConsoleScreenTexture(): THREE.CanvasTexture {
     ctx.fillStyle = '#38bdf8';
     ctx.fillText('LOSS: 0.00%', 356, 212);
 
-    // Bottom status bar
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(22, 206, 304, 18);
     ctx.fillStyle = '#10b981';
@@ -130,40 +139,12 @@ function createConsoleScreenTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createAuditTabletTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 192;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(0, 0, 128, 192);
-    ctx.strokeStyle = '#d8b268';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(4, 4, 120, 184);
-    ctx.fillStyle = '#22d3ee';
-    ctx.fillRect(14, 18, 100, 16);
-    ctx.fillStyle = '#10b981';
-    ctx.fillRect(14, 48, 86, 12);
-    ctx.fillRect(14, 70, 96, 12);
-    ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(14, 96, 72, 12);
-    ctx.strokeStyle = '#34d399';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(64, 146, 24, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 /**
- * Wave 18 Living World Ensemble for Chronicle Durable Execution Vault.
- * Strictly ZERO PointLights, ZERO per-frame allocations, 100% open smiling 3D human face,
- * and complete GPU resource disposal via DisposableRegistry.
+ * Wave 21C Context-Authentic Non-Human Horological Automata for Chronicle Durable Execution Vault:
+ * 1. Articulated Horological Brass WAL-Recorder Stylus Arm & Spinning SHA-256 Chronometer Gear Train
+ * 2. Overhead Automated Event-Capsule Pneumatic Rail Shuttle & Self-Healing Failover Relay Crane
+ * 3. Illuminated WAL Replay Console, Crash-Recovery Worker Pod, Replay Wave Rings & Guard Beams
+ * Strictly ZERO human figures, ZERO PointLights, ZERO per-frame allocations, complete GPU disposal.
  */
 export class LivingChronicleActors {
   public readonly rootGroup = new THREE.Group();
@@ -171,20 +152,38 @@ export class LivingChronicleActors {
   private readonly registry = new DisposableRegistry();
   private readonly director = new ChronicleActivityDirector('log_append', true);
 
-  // Engineer animation rigs
-  private readonly engineerGroup = new THREE.Group();
-  private readonly torsoGroup = new THREE.Group();
-  private readonly headGroup = new THREE.Group();
-  private readonly eyeLeftGroup = new THREE.Group();
-  private readonly eyeRightGroup = new THREE.Group();
-  private readonly browLeftMesh: THREE.Mesh;
-  private readonly browRightMesh: THREE.Mesh;
-  private readonly leftArmPivot = new THREE.Group();
-  private readonly leftForearmPivot = new THREE.Group();
-  private readonly rightArmPivot = new THREE.Group();
-  private readonly rightForearmPivot = new THREE.Group();
-  private readonly headsetLedMat: THREE.MeshStandardMaterial;
-  private readonly chestBadgeMat: THREE.MeshStandardMaterial;
+  // Shared sculpted obsidian & ruby horological accents
+  private readonly obsidianMat: THREE.MeshStandardMaterial;
+  private readonly rubyJewelMat: THREE.MeshStandardMaterial;
+
+  // Primary Non-Human Actor: Horological Brass WAL-Recorder Stylus Arm & SHA-256 Chronometer Gear
+  private readonly walRecorderGroup = new THREE.Group();
+  private readonly masterGearGroup = new THREE.Group();
+  private readonly escapementGearGroup = new THREE.Group();
+  private readonly balanceWheelGroup = new THREE.Group();
+  private readonly walPlatenDrum = new THREE.Group();
+  private readonly stylusTurretPivot = new THREE.Group();
+  private readonly stylusShoulderPivot = new THREE.Group();
+  private readonly stylusElbowPivot = new THREE.Group();
+  private readonly stylusWristPivot = new THREE.Group();
+  private readonly stylusOpticalMat: THREE.MeshStandardMaterial;
+  private readonly stylusBeamMesh: THREE.Mesh;
+  private readonly stylusBeamMat: THREE.MeshStandardMaterial;
+  private readonly chronometerRingMat: THREE.MeshStandardMaterial;
+  private readonly walCollarMat: THREE.MeshStandardMaterial;
+  private readonly rewindArcCoreMat: THREE.MeshStandardMaterial;
+  private readonly rewindArcSheathMat: THREE.MeshStandardMaterial;
+
+  // Secondary Non-Human Actor: Pneumatic Event-Capsule Rail & Self-Healing Failover Relay Crane
+  private readonly pneumaticGantryGroup = new THREE.Group();
+  private readonly pneumaticCapsules: PneumaticCapsuleUnit[] = [];
+  private readonly failoverCraneGroup = new THREE.Group();
+  private readonly craneMastGroup = new THREE.Group();
+  private readonly craneProngPivots: THREE.Group[] = [];
+  private readonly craneLensMat: THREE.MeshStandardMaterial;
+  private readonly craneBeaconMat: THREE.MeshStandardMaterial;
+  private readonly craneBeamMesh: THREE.Mesh;
+  private readonly craneBeamMat: THREE.MeshStandardMaterial;
 
   // Event Log & Snapshot Console rigs
   private readonly consoleGroup = new THREE.Group();
@@ -237,31 +236,69 @@ export class LivingChronicleActors {
 
   private packetPhase = 0;
   private waveSweepClock = 0;
+  private gearAngleRad = 0;
+  private capsuleTrackPhase = 0;
+  private stylusSweepClock = 0;
+  private craneX = STAGE_START_X + STAGE_SPACING * 2;
   private currentPhaseId: ChronicleActivityPhaseId = 'log_append';
   private lightingPreset: LightingPreset = 'atelier';
+  private workflowContext: ChronicleWorkflowVisualContext = {
+    workflowStatus: 'COMPLETED',
+    activeStageIndex: 2,
+    hasReplayed: true,
+    hashChainValid: true,
+  };
 
   public constructor(sharedMaterials: LivingChronicleActorsMaterials) {
-    this.rootGroup.name = 'living-chronicle-actors';
+    this.rootGroup.name = 'living-chronicle-automata';
     this.rootGroup.userData.isHeroSubject = true;
 
     const { bronzeMat, brassMat, titaniumMat } = sharedMaterials;
 
-    // 1. Build Sculpted 3D Principal Reliability Engineer (front-left promenade)
-    const eng = this.buildPrincipalEngineer(brassMat, titaniumMat);
-    this.browLeftMesh = eng.browLeft;
-    this.browRightMesh = eng.browRight;
-    this.headsetLedMat = eng.headsetLedMat;
-    this.chestBadgeMat = eng.chestBadgeMat;
-    this.rootGroup.add(this.engineerGroup);
+    this.obsidianMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#191c24',
+        roughness: 0.28,
+        metalness: 0.68,
+      }),
+    );
+    this.rubyJewelMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#e11d48',
+        emissive: '#9f1239',
+        emissiveIntensity: 0.72,
+        roughness: 0.14,
+        metalness: 0.32,
+      }),
+    );
 
-    // 2. Build Illuminated Event Log & Snapshot Console (beside Engineer)
+    // 1. Primary Non-Human Actor: Articulated Horological Brass WAL-Recorder Stylus Arm & SHA-256 Chronometer Gear
+    const wal = this.buildHorologicalWalRecorder(bronzeMat, brassMat, titaniumMat);
+    this.stylusOpticalMat = wal.stylusOpticalMat;
+    this.stylusBeamMesh = wal.stylusBeamMesh;
+    this.stylusBeamMat = wal.stylusBeamMat;
+    this.chronometerRingMat = wal.chronometerRingMat;
+    this.walCollarMat = wal.walCollarMat;
+    this.rewindArcCoreMat = wal.rewindArcCoreMat;
+    this.rewindArcSheathMat = wal.rewindArcSheathMat;
+    this.rootGroup.add(this.walRecorderGroup);
+
+    // 2. Secondary Non-Human Actor: Automated Event-Capsule Pneumatic Rail Shuttle & Self-Healing Failover Relay Crane
+    const rail = this.buildPneumaticRailAndFailoverCrane(bronzeMat, brassMat, titaniumMat);
+    this.craneLensMat = rail.craneLensMat;
+    this.craneBeaconMat = rail.craneBeaconMat;
+    this.craneBeamMesh = rail.craneBeamMesh;
+    this.craneBeamMat = rail.craneBeamMat;
+    this.rootGroup.add(this.pneumaticGantryGroup);
+
+    // 3. Illuminated Event Log & Snapshot Console (paired right beside WAL-Recorder Arm)
     const con = this.buildEventReplayConsole(bronzeMat, brassMat, titaniumMat);
     this.consoleScreenMat = con.screenMat;
     this.consoleHoloRing = con.holoRing;
     this.consoleHoloMat = con.holoMat;
     this.rootGroup.add(this.consoleGroup);
 
-    // 3. Build Crash-Recovery Worker Pod & Checkpoint Dock (front-center promenade)
+    // 4. Crash-Recovery Worker Pod & Checkpoint Dock (front-center promenade)
     const pod = this.buildCrashRecoveryWorkerPod(bronzeMat, brassMat, titaniumMat);
     this.podCoreMat = pod.coreMat;
     this.podGyroOuter = pod.gyroOuter;
@@ -273,10 +310,10 @@ export class LivingChronicleActors {
     this.podAlertMat = pod.alertMat;
     this.rootGroup.add(this.workerPodRoot);
 
-    // 4. Build Glowing Golden-Cyan Deterministic Replay Wave Rings along 6-Stage Bridge
+    // 5. Glowing Golden-Cyan Deterministic Replay Wave Rings along 6-Stage Bridge
     this.buildDeterministicReplayWaves();
 
-    // 5. Build Floating Idempotency Guard Beams & Snapshot Vault Seal Crowns
+    // 6. Floating Idempotency Guard Beams & Snapshot Vault Seal Crowns
     const guard = this.buildIdempotencyGuardAndSeals(brassMat);
     this.guardBeamCoreMat = guard.beamCoreMat;
     this.guardBeamSheathMat = guard.beamSheathMat;
@@ -285,11 +322,10 @@ export class LivingChronicleActors {
     this.beamCurveA = guard.curveA;
     this.beamCurveB = guard.curveB;
 
-    // 6. Build 18 Streaming Golden-Cyan Event Packets (1 InstancedMesh = 1 drawCall)
+    // 7. 18 Streaming Event Packets (1 InstancedMesh = 1 drawCall)
     this.packetInstances = this.buildEventPacketStream();
     this.rootGroup.add(this.packetInstances);
 
-    // Initial pose sync so first painted frame is rich & accurate
     this.setPhase('log_append', true);
     this.update(0.016, 0.25);
   }
@@ -302,513 +338,817 @@ export class LivingChronicleActors {
     return this.registry.track(mat);
   }
 
-  private buildPrincipalEngineer(
+  private buildHorologicalWalRecorder(
+    bronzeMat: THREE.MeshStandardMaterial,
     brassMat: THREE.MeshStandardMaterial,
     titaniumMat: THREE.MeshStandardMaterial,
   ): {
-    browLeft: THREE.Mesh;
-    browRight: THREE.Mesh;
-    headsetLedMat: THREE.MeshStandardMaterial;
-    chestBadgeMat: THREE.MeshStandardMaterial;
+    stylusOpticalMat: THREE.MeshStandardMaterial;
+    stylusBeamMesh: THREE.Mesh;
+    stylusBeamMat: THREE.MeshStandardMaterial;
+    chronometerRingMat: THREE.MeshStandardMaterial;
+    walCollarMat: THREE.MeshStandardMaterial;
+    rewindArcCoreMat: THREE.MeshStandardMaterial;
+    rewindArcSheathMat: THREE.MeshStandardMaterial;
   } {
-    // Positioned on front-left honed travertine promenade, angled 3/4 toward viewer & console
-    this.engineerGroup.name = 'principal-reliability-engineer';
-    this.engineerGroup.position.set(-3.88, 0.0, 3.56);
-    this.engineerGroup.rotation.y = 0.38;
-    this.engineerGroup.userData.isHeroSubject = true;
+    this.walRecorderGroup.name = 'horological-brass-wal-recorder';
+    this.walRecorderGroup.position.set(-4.16, 0.0, 3.3);
+    this.walRecorderGroup.rotation.y = 0.22;
+    this.walRecorderGroup.userData.isHeroSubject = true;
 
-    // Grounded architectural observation pad
-    const padBase = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.68, 0.74, 0.04, 28)),
-      titaniumMat,
+    // A. Grounded Stepped Octagonal Obsidian & Brass Plinth
+    const lowerBase = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.84, 0.94, 0.14, 8)),
+      bronzeMat,
     );
-    padBase.position.y = 0.02;
-    padBase.receiveShadow = true;
-    this.engineerGroup.add(padBase);
+    lowerBase.position.y = 0.07;
+    lowerBase.castShadow = true;
+    lowerBase.receiveShadow = true;
+    this.walRecorderGroup.add(lowerBase);
 
-    const padRim = new THREE.Mesh(
-      this.trackGeo(new THREE.TorusGeometry(0.71, 0.02, 10, 32)),
+    const baseRim = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.86, 0.032, 10, 32)),
       brassMat,
     );
-    padRim.rotation.x = Math.PI / 2;
-    padRim.position.y = 0.042;
-    this.engineerGroup.add(padRim);
+    baseRim.rotation.x = Math.PI / 2;
+    baseRim.position.y = 0.145;
+    this.walRecorderGroup.add(baseRim);
 
-    // Materials for tailored navy-gold SRE uniform & warm expressive skin
-    const skinMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#f5caa5',
-        emissive: '#3b2112',
-        emissiveIntensity: 0.16,
-        roughness: 0.54,
-        metalness: 0.02,
-      }),
+    const upperBase = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.68, 0.76, 0.12, 8)),
+      this.obsidianMat,
     );
-    const jacketMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#1b2d4a',
-        roughness: 0.52,
-        metalness: 0.16,
-      }),
-    );
-    const trousersMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#162033',
-        roughness: 0.64,
-        metalness: 0.08,
-      }),
-    );
-    const shirtMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#f2eadc',
-        emissive: '#2e271f',
-        emissiveIntensity: 0.08,
-        roughness: 0.62,
-        metalness: 0.02,
-      }),
-    );
-    const bootMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#1a1d24',
-        roughness: 0.42,
-        metalness: 0.25,
-      }),
-    );
-    const hairMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#251710',
-        roughness: 0.46,
-        metalness: 0.08,
-      }),
-    );
-    const scleraMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#ffffff',
-        emissive: '#e2e8f0',
-        emissiveIntensity: 0.22,
-        roughness: 0.15,
-        metalness: 0.0,
-      }),
-    );
-    const irisMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#182b44',
-        roughness: 0.18,
-        metalness: 0.1,
-      }),
-    );
-    const pupilMat = this.trackMat(new THREE.MeshBasicMaterial({ color: '#06080d' }));
-    const catchlightMat = this.trackMat(new THREE.MeshBasicMaterial({ color: '#ffffff' }));
-    const lipMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#c9655b',
-        emissive: '#4d1b16',
-        emissiveIntensity: 0.12,
-        roughness: 0.44,
-      }),
-    );
-    const blushMat = this.trackMat(
-      new THREE.MeshBasicMaterial({
-        color: '#ef9282',
-        transparent: true,
-        opacity: 0.28,
-        depthWrite: false,
-      }),
-    );
+    upperBase.position.y = 0.2;
+    upperBase.castShadow = true;
+    upperBase.receiveShadow = true;
+    this.walRecorderGroup.add(upperBase);
 
-    // Boots + Legs grounded at y = 0.04 (top of observation pad)
-    const bootGeo = this.trackGeo(new THREE.BoxGeometry(0.145, 0.11, 0.26));
-    const legGeo = this.trackGeo(new THREE.CylinderGeometry(0.086, 0.072, 0.78, 16));
-    const bootTrimGeo = this.trackGeo(new THREE.BoxGeometry(0.15, 0.025, 0.265));
-    [-0.135, 0.135].forEach((xOff) => {
-      const boot = new THREE.Mesh(bootGeo, bootMat);
-      boot.position.set(xOff, 0.095, 0.04);
-      boot.castShadow = true;
-      this.engineerGroup.add(boot);
+    // 4 machined brass radial floor buttresses (1 InstancedMesh)
+    const buttressGeo = this.trackGeo(new THREE.BoxGeometry(0.11, 0.28, 0.26));
+    const buttressInst = new THREE.InstancedMesh(buttressGeo, brassMat, 4);
+    for (let i = 0; i < 4; i++) {
+      const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      this.dummy.position.set(Math.cos(ang) * 0.66, 0.22, Math.sin(ang) * 0.66);
+      this.dummy.rotation.set(0, -ang + Math.PI / 2, 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      buttressInst.setMatrixAt(i, this.dummy.matrix);
+    }
+    buttressInst.instanceMatrix.needsUpdate = true;
+    buttressInst.castShadow = true;
+    this.walRecorderGroup.add(buttressInst);
 
-      const trim = new THREE.Mesh(bootTrimGeo, brassMat);
-      trim.position.set(xOff, 0.055, 0.04);
-      this.engineerGroup.add(trim);
-
-      const leg = new THREE.Mesh(legGeo, trousersMat);
-      leg.position.set(xOff, 0.54, 0);
-      leg.castShadow = true;
-      this.engineerGroup.add(leg);
-    });
-
-    // Pelvis + Utility Belt with Gold Buckle
-    const pelvis = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.205, 0.215, 0.16, 20)),
-      trousersMat,
+    // B. Fluted Obsidian Chronometer Pedestal Drum
+    const pedestalDrum = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.5, 0.56, 0.78, 24)),
+      this.obsidianMat,
     );
-    pelvis.position.y = 0.96;
-    pelvis.scale.set(1.08, 1, 0.76);
-    pelvis.castShadow = true;
-    this.engineerGroup.add(pelvis);
+    pedestalDrum.position.y = 0.65;
+    pedestalDrum.castShadow = true;
+    pedestalDrum.receiveShadow = true;
+    this.walRecorderGroup.add(pedestalDrum);
 
-    const belt = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.214, 0.214, 0.06, 20)),
-      bootMat,
-    );
-    belt.position.y = 1.03;
-    belt.scale.set(1.08, 1, 0.77);
-    this.engineerGroup.add(belt);
+    // 6 vertical fluted brass ribs around pedestal (1 InstancedMesh)
+    const fluteGeo = this.trackGeo(new THREE.BoxGeometry(0.055, 0.74, 0.07));
+    const fluteInst = new THREE.InstancedMesh(fluteGeo, brassMat, 6);
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
+      this.dummy.position.set(Math.cos(ang) * 0.525, 0.65, Math.sin(ang) * 0.525);
+      this.dummy.rotation.set(0, -ang, 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      fluteInst.setMatrixAt(i, this.dummy.matrix);
+    }
+    fluteInst.instanceMatrix.needsUpdate = true;
+    this.walRecorderGroup.add(fluteInst);
 
-    const buckle = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.095, 0.068, 0.04)),
+    const upperBrassRing = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.54, 0.036, 10, 32)),
       brassMat,
     );
-    buckle.position.set(0, 1.03, 0.162);
-    this.engineerGroup.add(buckle);
+    upperBrassRing.rotation.x = Math.PI / 2;
+    upperBrassRing.position.y = 1.02;
+    this.walRecorderGroup.add(upperBrassRing);
 
-    // Animated Torso Group (subtle breathing + posture lean)
-    this.torsoGroup.position.set(0, 1.04, 0);
-    this.engineerGroup.add(this.torsoGroup);
-
-    // Sculpted Navy Reliability Engineering Jacket (balanced athletic-heroic shoulder silhouette)
-    const jacketTorso = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.295, 0.215, 0.63, 22)),
-      jacketMat,
-    );
-    jacketTorso.position.y = 0.315;
-    jacketTorso.scale.set(1.08, 1, 0.72);
-    jacketTorso.castShadow = true;
-    this.torsoGroup.add(jacketTorso);
-
-    // Sculpted Shoulder Deltoid Caps for crisp tailored jacket silhouette
-    const shoulderCapGeo = this.trackGeo(new THREE.SphereGeometry(0.115, 14, 12));
-    [-0.29, 0.29].forEach((xOff) => {
-      const cap = new THREE.Mesh(shoulderCapGeo, jacketMat);
-      cap.position.set(xOff, 0.56, 0);
-      cap.scale.set(1.05, 0.88, 0.92);
-      this.torsoGroup.add(cap);
-    });
-
-    // Crisp Ivory Inner Shirt V-Collar
-    const innerShirt = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.115, 0.088, 0.24, 14)),
-      shirtMat,
-    );
-    innerShirt.position.set(0, 0.51, 0.125);
-    innerShirt.scale.set(1.15, 1, 0.52);
-    this.torsoGroup.add(innerShirt);
-
-    // Champagne-Gold Jacket Lapels & Shoulder Epaulettes
-    const lapelGeo = this.trackGeo(new THREE.BoxGeometry(0.058, 0.33, 0.032));
-    [-1, 1].forEach((side) => {
-      const lapel = new THREE.Mesh(lapelGeo, brassMat);
-      lapel.position.set(side * 0.115, 0.45, 0.168);
-      lapel.rotation.z = side * 0.22;
-      this.torsoGroup.add(lapel);
-
-      const epaulette = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.15, 0.036, 0.115)),
-        brassMat,
-      );
-      epaulette.position.set(side * 0.265, 0.635, 0);
-      epaulette.rotation.z = -side * 0.14;
-      this.torsoGroup.add(epaulette);
-    });
-
-    // Gold Vertical Center Piping + Glowing SRE Telemetry Chest Badge
-    const zipperTrim = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.024, 0.34, 0.022)),
-      brassMat,
-    );
-    zipperTrim.position.set(0, 0.19, 0.174);
-    this.torsoGroup.add(zipperTrim);
-
-    const chestBadgeMat = this.trackMat(
+    const walCollarMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: '#d8b268',
+        color: '#0e332a',
         emissive: '#10b981',
-        emissiveIntensity: 0.95,
-        roughness: 0.24,
-        metalness: 0.7,
+        emissiveIntensity: 1.1,
+        roughness: 0.2,
+        metalness: 0.5,
       }),
     );
-    const chestBadge = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.09, 0.05, 0.024)),
-      chestBadgeMat,
+    const walOpticalCollar = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.535, 0.022, 10, 32)),
+      walCollarMat,
     );
-    chestBadge.position.set(-0.14, 0.44, 0.184);
-    this.torsoGroup.add(chestBadge);
+    walOpticalCollar.rotation.x = Math.PI / 2;
+    walOpticalCollar.position.y = 0.93;
+    this.walRecorderGroup.add(walOpticalCollar);
 
-    // Sculpted Neck
-    const neck = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.072, 0.086, 0.14, 16)),
-      skinMat,
+    // Miniature Revolving WAL Platen Drum mounted on right bracket (engraving reference drum)
+    const platenBracket = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.46, 0.07, 0.22)),
+      bronzeMat,
     );
-    neck.position.y = 0.68;
-    this.torsoGroup.add(neck);
+    platenBracket.position.set(0.62, 0.88, -0.14);
+    this.walRecorderGroup.add(platenBracket);
 
-    // Expressive 3D Head & Open Bright Smiling Face (pivot at top of neck)
-    this.headGroup.position.set(0, 0.74, 0);
-    this.torsoGroup.add(this.headGroup);
+    this.walPlatenDrum.position.set(0.72, 1.06, -0.14);
+    this.walRecorderGroup.add(this.walPlatenDrum);
 
-    const headMesh = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.208, 24, 18)),
-      skinMat,
+    const platenCore = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.21, 0.21, 0.28, 20)),
+      this.obsidianMat,
     );
-    headMesh.position.y = 0.21;
-    headMesh.scale.set(0.95, 1.07, 0.96);
-    headMesh.castShadow = true;
-    this.headGroup.add(headMesh);
+    platenCore.rotation.z = Math.PI / 2;
+    this.walPlatenDrum.add(platenCore);
 
-    // Subtle Side Ears
-    const earGeo = this.trackGeo(new THREE.SphereGeometry(0.04, 12, 10));
-    [-0.194, 0.194].forEach((xOff) => {
-      const ear = new THREE.Mesh(earGeo, skinMat);
-      ear.position.set(xOff, 0.205, -0.02);
-      ear.scale.set(0.55, 1.05, 0.72);
-      this.headGroup.add(ear);
+    const platenRingGeo = this.trackGeo(new THREE.TorusGeometry(0.215, 0.016, 8, 24));
+    [-0.1, 0, 0.1].forEach((xOff) => {
+      const band = new THREE.Mesh(platenRingGeo, brassMat);
+      band.rotation.y = Math.PI / 2;
+      band.position.x = xOff;
+      this.walPlatenDrum.add(band);
     });
 
-    // CRITICAL FACE CRAFT: Back-tilted Lush Hair Crown (thetaLength <= 0.48 * PI, rotation.x = -0.44, z = -0.05)
-    // Gives a full stylish silhouette from elevated 3/4 view while keeping forehead, brows, eyes, nose & smile 100% open!
-    const hairCap = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.228, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.48)),
-      hairMat,
+    // C. Front Openwork Swiss SHA-256 Chronometer Gear Train (facing camera at +Z!)
+    const bridgeBar = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.96, 0.075, 0.08)),
+      brassMat,
     );
-    hairCap.position.set(0, 0.242, -0.048);
-    hairCap.rotation.x = -0.44;
-    hairCap.scale.set(1.01, 1.05, 1.04);
-    hairCap.castShadow = true;
-    this.headGroup.add(hairCap);
+    bridgeBar.position.set(0.02, 0.68, 0.53);
+    this.walRecorderGroup.add(bridgeBar);
 
-    // Sculpted Upper-Temple Side-Swept Waves (strictly above y = 0.34, framing upper forehead cleanly)
-    const templeWaveGeo = this.trackGeo(new THREE.SphereGeometry(0.072, 12, 10));
-    [-1, 1].forEach((side) => {
-      const upperSweep = new THREE.Mesh(templeWaveGeo, hairMat);
-      upperSweep.position.set(side * 0.125, 0.362, 0.088);
-      upperSweep.scale.set(1.18, 0.56, 0.82);
-      upperSweep.rotation.z = -side * 0.34;
-      this.headGroup.add(upperSweep);
-
-      const sideLock = new THREE.Mesh(templeWaveGeo, hairMat);
-      sideLock.position.set(side * 0.188, 0.245, -0.048);
-      sideLock.scale.set(0.55, 1.42, 0.95);
-      this.headGroup.add(sideLock);
-    });
-
-    // Rear sculpted hair volume & neat back chignon (strictly behind z = -0.09)
-    const hairBack = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.182, 16, 12)),
-      hairMat,
-    );
-    hairBack.position.set(0, 0.205, -0.122);
-    hairBack.scale.set(1.05, 1.02, 0.78);
-    this.headGroup.add(hairBack);
-
-    const hairBun = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.096, 14, 12)),
-      hairMat,
-    );
-    hairBun.position.set(0, 0.17, -0.232);
-    hairBun.scale.set(1.08, 0.92, 0.85);
-    this.headGroup.add(hairBun);
-
-    // Expressive 3D Eyes (White Sclera + Dark Iris + Pupil + Bright White Catchlight)
-    const scleraGeo = this.trackGeo(new THREE.SphereGeometry(0.035, 14, 12));
-    const irisGeo = this.trackGeo(new THREE.SphereGeometry(0.021, 12, 10));
-    const pupilGeo = this.trackGeo(new THREE.SphereGeometry(0.0115, 10, 8));
-    const catchGeo = this.trackGeo(new THREE.SphereGeometry(0.0075, 8, 8));
-
-    const buildEye = (targetGroup: THREE.Group, xPos: number) => {
-      targetGroup.position.set(xPos, 0.232, 0.18);
-      targetGroup.rotation.y = xPos > 0 ? 0.12 : -0.12;
-      const sclera = new THREE.Mesh(scleraGeo, scleraMat);
-      sclera.scale.set(1.06, 1.0, 0.72);
-      targetGroup.add(sclera);
-
-      const iris = new THREE.Mesh(irisGeo, irisMat);
-      iris.position.set(0, 0, 0.018);
-      iris.scale.set(1.0, 1.0, 0.58);
-      targetGroup.add(iris);
-
-      const pupil = new THREE.Mesh(pupilGeo, pupilMat);
-      pupil.position.set(0, 0, 0.027);
-      targetGroup.add(pupil);
-
-      const catchlight = new THREE.Mesh(catchGeo, catchlightMat);
-      catchlight.position.set(0.0085, 0.0095, 0.033);
-      targetGroup.add(catchlight);
-      this.headGroup.add(targetGroup);
-    };
-    buildEye(this.eyeLeftGroup, 0.072);
-    buildEye(this.eyeRightGroup, -0.072);
-
-    // Arched Expressive Eyebrows
-    const browGeo = this.trackGeo(new THREE.TorusGeometry(0.036, 0.0088, 8, 12, Math.PI * 0.68));
-    const browLeft = new THREE.Mesh(browGeo, hairMat);
-    browLeft.position.set(0.072, 0.266, 0.178);
-    browLeft.rotation.set(0, 0.28, 0.42);
-    this.headGroup.add(browLeft);
-
-    const browRight = new THREE.Mesh(browGeo, hairMat);
-    browRight.position.set(-0.072, 0.266, 0.178);
-    browRight.rotation.set(0, -0.28, 0.56);
-    this.headGroup.add(browRight);
-
-    // Sculpted Nose + Subtle Warm Cheeks + Smiling Mouth
-    const nose = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.021, 12, 10)),
-      skinMat,
-    );
-    nose.position.set(0, 0.188, 0.205);
-    nose.scale.set(0.84, 1.12, 0.92);
-    this.headGroup.add(nose);
-
-    const blushGeo = this.trackGeo(new THREE.CircleGeometry(0.026, 12));
-    [-0.108, 0.108].forEach((xOff) => {
-      const cheek = new THREE.Mesh(blushGeo, blushMat);
-      cheek.position.set(xOff, 0.175, 0.174);
-      cheek.rotation.y = xOff > 0 ? 0.48 : -0.48;
-      this.headGroup.add(cheek);
-    });
-
-    const smile = new THREE.Mesh(
-      this.trackGeo(new THREE.TorusGeometry(0.045, 0.01, 8, 16, Math.PI * 0.72)),
-      lipMat,
-    );
-    smile.position.set(0, 0.142, 0.186);
-    smile.rotation.set(0.16, 0, Math.PI * 1.14);
-    this.headGroup.add(smile);
-
-    // Tactical SRE Headset (Band + Dual Earcups + Status LED + Clean Lower-Jaw Boom Mic)
-    const headsetBand = new THREE.Mesh(
-      this.trackGeo(new THREE.TorusGeometry(0.236, 0.014, 10, 24, Math.PI)),
-      titaniumMat,
-    );
-    headsetBand.position.set(0, 0.238, -0.02);
-    headsetBand.rotation.x = -0.18;
-    this.headGroup.add(headsetBand);
-
-    const headsetLedMat = this.trackMat(
+    const chronometerRingMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: '#0b2538',
-        emissive: '#06c8e8',
+        color: '#1b3830',
+        emissive: '#e6a82e',
         emissiveIntensity: 1.15,
         roughness: 0.2,
         metalness: 0.45,
       }),
     );
+    const chronoHalo = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.455, 0.024, 10, 36)),
+      chronometerRingMat,
+    );
+    chronoHalo.position.set(0, 0.68, 0.55);
+    this.walRecorderGroup.add(chronoHalo);
 
-    const cupGeo = this.trackGeo(new THREE.CylinderGeometry(0.054, 0.054, 0.042, 16));
-    cupGeo.rotateZ(Math.PI / 2);
-    const cupLedGeo = this.trackGeo(new THREE.TorusGeometry(0.04, 0.008, 8, 16));
-    cupLedGeo.rotateY(Math.PI / 2);
-    [-1, 1].forEach((side) => {
-      const cup = new THREE.Mesh(cupGeo, titaniumMat);
-      cup.position.set(side * 0.22, 0.208, -0.02);
-      this.headGroup.add(cup);
+    // Master 20-Tooth SHA-256 Chronometer Gear
+    this.masterGearGroup.position.set(0, 0.68, 0.6);
+    this.walRecorderGroup.add(this.masterGearGroup);
 
-      const led = new THREE.Mesh(cupLedGeo, headsetLedMat);
-      led.position.set(side * 0.244, 0.208, -0.02);
-      this.headGroup.add(led);
+    const masterRim = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.39, 0.036, 10, 32)),
+      brassMat,
+    );
+    masterRim.castShadow = true;
+    this.masterGearGroup.add(masterRim);
+
+    const masterInnerRing = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.26, 0.022, 8, 24)),
+      this.obsidianMat,
+    );
+    this.masterGearGroup.add(masterInnerRing);
+
+    const spokeGeo = this.trackGeo(new THREE.BoxGeometry(0.74, 0.044, 0.032));
+    const spokeA = new THREE.Mesh(spokeGeo, brassMat);
+    const spokeB = new THREE.Mesh(spokeGeo, brassMat);
+    spokeB.rotation.z = Math.PI / 2;
+    this.masterGearGroup.add(spokeA, spokeB);
+
+    const masterHub = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.105, 0.115, 0.068, 18)),
+      titaniumMat,
+    );
+    masterHub.rotation.x = Math.PI / 2;
+    this.masterGearGroup.add(masterHub);
+
+    const masterRuby = new THREE.Mesh(
+      this.trackGeo(new THREE.SphereGeometry(0.056, 12, 10)),
+      this.rubyJewelMat,
+    );
+    masterRuby.position.z = 0.035;
+    masterRuby.scale.set(1, 1, 0.55);
+    this.masterGearGroup.add(masterRuby);
+
+    // 20 Precision Instanced Chamfered Brass Teeth on Master Gear (1 drawCall!)
+    const masterToothGeo = this.trackGeo(new THREE.BoxGeometry(0.042, 0.088, 0.048));
+    const masterTeethInst = new THREE.InstancedMesh(masterToothGeo, brassMat, 20);
+    for (let i = 0; i < 20; i++) {
+      const ang = (i / 20) * Math.PI * 2;
+      this.dummy.position.set(Math.cos(ang) * 0.435, Math.sin(ang) * 0.435, 0);
+      this.dummy.rotation.set(0, 0, ang - Math.PI / 2);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      masterTeethInst.setMatrixAt(i, this.dummy.matrix);
+    }
+    masterTeethInst.instanceMatrix.needsUpdate = true;
+    this.masterGearGroup.add(masterTeethInst);
+
+    // Meshing 12-Tooth Escapement Pinion Gear (counter-rotating upper right)
+    this.escapementGearGroup.position.set(0.47, 1.0, 0.61);
+    this.walRecorderGroup.add(this.escapementGearGroup);
+
+    const pinionRim = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.2, 0.026, 8, 24)),
+      brassMat,
+    );
+    this.escapementGearGroup.add(pinionRim);
+
+    const pinionSpokeGeo = this.trackGeo(new THREE.BoxGeometry(0.38, 0.032, 0.026));
+    for (let i = 0; i < 3; i++) {
+      const sp = new THREE.Mesh(pinionSpokeGeo, brassMat);
+      sp.rotation.z = (i * Math.PI) / 3;
+      this.escapementGearGroup.add(sp);
+    }
+    const pinionRuby = new THREE.Mesh(
+      this.trackGeo(new THREE.SphereGeometry(0.042, 10, 8)),
+      this.rubyJewelMat,
+    );
+    pinionRuby.position.z = 0.022;
+    pinionRuby.scale.set(1, 1, 0.6);
+    this.escapementGearGroup.add(pinionRuby);
+
+    const pinionToothGeo = this.trackGeo(new THREE.BoxGeometry(0.036, 0.068, 0.042));
+    const pinionTeethInst = new THREE.InstancedMesh(pinionToothGeo, brassMat, 12);
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2;
+      this.dummy.position.set(Math.cos(ang) * 0.236, Math.sin(ang) * 0.236, 0);
+      this.dummy.rotation.set(0, 0, ang - Math.PI / 2);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      pinionTeethInst.setMatrixAt(i, this.dummy.matrix);
+    }
+    pinionTeethInst.instanceMatrix.needsUpdate = true;
+    this.escapementGearGroup.add(pinionTeethInst);
+
+    // Oscillating Swiss Balance Wheel & Hairspring Hub (upper left)
+    this.balanceWheelGroup.position.set(-0.42, 1.0, 0.62);
+    this.walRecorderGroup.add(this.balanceWheelGroup);
+
+    const balRim = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.165, 0.018, 8, 24)),
+      brassMat,
+    );
+    this.balanceWheelGroup.add(balRim);
+
+    const balArm = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.32, 0.026, 0.022)),
+      titaniumMat,
+    );
+    this.balanceWheelGroup.add(balArm);
+
+    const balSpring = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.065, 0.012, 8, 20)),
+      chronometerRingMat,
+    );
+    this.balanceWheelGroup.add(balSpring);
+
+    // D. Articulated 3-Axis Swiss Brass & Obsidian WAL-Recorder Stylus Arm
+    this.stylusTurretPivot.position.set(0, 1.06, 0);
+    this.walRecorderGroup.add(this.stylusTurretPivot);
+
+    const turretDrum = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.4, 0.46, 0.2, 24)),
+      brassMat,
+    );
+    turretDrum.position.y = 0.1;
+    turretDrum.castShadow = true;
+    this.stylusTurretPivot.add(turretDrum);
+
+    const yokeCheekGeo = this.trackGeo(new THREE.BoxGeometry(0.075, 0.32, 0.34));
+    [-0.17, 0.17].forEach((xOff) => {
+      const cheek = new THREE.Mesh(yokeCheekGeo, this.obsidianMat);
+      cheek.position.set(xOff, 0.28, 0);
+      cheek.castShadow = true;
+      this.stylusTurretPivot.add(cheek);
+
+      const cap = new THREE.Mesh(
+        this.trackGeo(new THREE.CylinderGeometry(0.075, 0.075, 0.04, 14)),
+        brassMat,
+      );
+      cap.rotation.z = Math.PI / 2;
+      cap.position.set(xOff * 1.24, 0.36, 0);
+      this.stylusTurretPivot.add(cap);
     });
 
-    const micCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.222, 0.188, -0.01),
-      new THREE.Vector3(0.204, 0.125, 0.108),
-      new THREE.Vector3(0.082, 0.104, 0.208),
-    ]);
-    const micBoom = new THREE.Mesh(
-      this.trackGeo(new THREE.TubeGeometry(micCurve, 14, 0.007, 6, false)),
-      titaniumMat,
-    );
-    this.headGroup.add(micBoom);
-
-    const micTip = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.015, 10, 8)),
-      headsetLedMat,
-    );
-    micTip.position.set(0.082, 0.104, 0.208);
-    this.headGroup.add(micTip);
-
-    // Articulated Left Arm (+X local -> reaches toward Illuminated Event-Replay Console!)
-    const upperArmGeo = this.trackGeo(new THREE.CylinderGeometry(0.072, 0.06, 0.34, 14));
-    const forearmGeo = this.trackGeo(new THREE.CylinderGeometry(0.058, 0.048, 0.3, 14));
-    const cuffGeo = this.trackGeo(new THREE.CylinderGeometry(0.054, 0.054, 0.042, 14));
-    const handGeo = this.trackGeo(new THREE.SphereGeometry(0.054, 12, 10));
-
-    this.leftArmPivot.position.set(0.35, 0.56, 0.0);
-    this.torsoGroup.add(this.leftArmPivot);
-
-    const lUpper = new THREE.Mesh(upperArmGeo, jacketMat);
-    lUpper.position.y = -0.15;
-    lUpper.castShadow = true;
-    this.leftArmPivot.add(lUpper);
-
-    this.leftForearmPivot.position.set(0, -0.32, 0);
-    this.leftArmPivot.add(this.leftForearmPivot);
-
-    const lFore = new THREE.Mesh(forearmGeo, jacketMat);
-    lFore.position.y = -0.14;
-    this.leftForearmPivot.add(lFore);
-
-    const lCuff = new THREE.Mesh(cuffGeo, brassMat);
-    lCuff.position.y = -0.27;
-    this.leftForearmPivot.add(lCuff);
-
-    const lHand = new THREE.Mesh(handGeo, skinMat);
-    lHand.position.y = -0.32;
-    lHand.scale.set(0.9, 1.05, 0.72);
-    this.leftForearmPivot.add(lHand);
-
-    // Articulated Right Arm (-X local -> holds illuminated Chronicle Audit Tablet & verification check gesture)
-    this.rightArmPivot.position.set(-0.35, 0.56, 0.0);
-    this.torsoGroup.add(this.rightArmPivot);
-
-    const rUpper = new THREE.Mesh(upperArmGeo, jacketMat);
-    rUpper.position.y = -0.15;
-    rUpper.castShadow = true;
-    this.rightArmPivot.add(rUpper);
-
-    this.rightForearmPivot.position.set(0, -0.32, 0);
-    this.rightArmPivot.add(this.rightForearmPivot);
-
-    const rFore = new THREE.Mesh(forearmGeo, jacketMat);
-    rFore.position.y = -0.14;
-    this.rightForearmPivot.add(rFore);
-
-    const rCuff = new THREE.Mesh(cuffGeo, brassMat);
-    rCuff.position.y = -0.27;
-    this.rightForearmPivot.add(rCuff);
-
-    const rHand = new THREE.Mesh(handGeo, skinMat);
-    rHand.position.y = -0.32;
-    rHand.scale.set(0.9, 1.05, 0.72);
-    this.rightForearmPivot.add(rHand);
-
-    // Slim Illuminated Audit Tablet held in Right Hand
-    const tabletTex = this.registry.track(createAuditTabletTexture());
-    const tabletScreenMat = this.trackMat(
+    const stylusOpticalMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        map: tabletTex,
-        emissiveMap: tabletTex,
-        emissive: '#ffffff',
-        emissiveIntensity: 0.75,
-        roughness: 0.22,
-        metalness: 0.1,
+        color: '#ecfdf5',
+        emissive: '#10b981',
+        emissiveIntensity: 1.45,
+        roughness: 0.14,
+        metalness: 0.35,
       }),
     );
-    const tabletFrame = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.24, 0.34, 0.024)),
-      titaniumMat,
-    );
-    tabletFrame.position.set(0.06, -0.36, 0.14);
-    tabletFrame.rotation.set(-0.68, 0.24, -0.12);
-    this.rightForearmPivot.add(tabletFrame);
 
-    const tabletFace = new THREE.Mesh(
-      this.trackGeo(new THREE.PlaneGeometry(0.21, 0.3)),
-      tabletScreenMat,
-    );
-    tabletFace.position.set(0, 0, 0.014);
-    tabletFrame.add(tabletFace);
+    // Lower Articulated Brass Truss Boom (pivots at shoulder y = 0.36, reaching toward -Z)
+    this.stylusShoulderPivot.position.set(0, 0.36, 0);
+    this.stylusTurretPivot.add(this.stylusShoulderPivot);
 
-    return { browLeft, browRight, headsetLedMat, chestBadgeMat };
+    const lowerSparGeo = this.trackGeo(new THREE.BoxGeometry(0.055, 1.26, 0.08));
+    [-0.095, 0.095].forEach((xOff) => {
+      const spar = new THREE.Mesh(lowerSparGeo, brassMat);
+      spar.position.set(xOff, 0.62, 0);
+      spar.castShadow = true;
+      this.stylusShoulderPivot.add(spar);
+    });
+
+    const lowerSpine = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.09, 1.18, 0.05)),
+      this.obsidianMat,
+    );
+    lowerSpine.position.set(0, 0.6, 0);
+    this.stylusShoulderPivot.add(lowerSpine);
+
+    const lowerFiber = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 1.16, 10)),
+      stylusOpticalMat,
+    );
+    lowerFiber.position.set(0, 0.6, -0.055);
+    this.stylusShoulderPivot.add(lowerFiber);
+
+    // Horological Brass Counterweight Cylinder at rear of shoulder lever
+    const counterStem = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.14, 0.38, 0.09)),
+      bronzeMat,
+    );
+    counterStem.position.set(0, -0.18, 0.02);
+    this.stylusShoulderPivot.add(counterStem);
+
+    const counterWeight = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.28, 18)),
+      brassMat,
+    );
+    counterWeight.rotation.z = Math.PI / 2;
+    counterWeight.position.set(0, -0.36, 0.04);
+    counterWeight.castShadow = true;
+    this.stylusShoulderPivot.add(counterWeight);
+
+    // Machined Elbow Drum Joint
+    const elbowDrum = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.145, 0.145, 0.28, 18)),
+      brassMat,
+    );
+    elbowDrum.rotation.z = Math.PI / 2;
+    elbowDrum.position.set(0, 1.24, 0);
+    elbowDrum.castShadow = true;
+    this.stylusShoulderPivot.add(elbowDrum);
+
+    [-0.155, 0.155].forEach((xOff) => {
+      const elbowJewel = new THREE.Mesh(
+        this.trackGeo(new THREE.SphereGeometry(0.048, 10, 8)),
+        this.rubyJewelMat,
+      );
+      elbowJewel.position.set(xOff, 1.24, 0);
+      this.stylusShoulderPivot.add(elbowJewel);
+    });
+
+    // Upper Articulated Engraving Forearm Boom
+    this.stylusElbowPivot.position.set(0, 1.24, 0);
+    this.stylusShoulderPivot.add(this.stylusElbowPivot);
+
+    const forearmBody = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.062, 0.095, 1.32, 14)),
+      this.obsidianMat,
+    );
+    forearmBody.position.set(0, 0.66, 0);
+    forearmBody.castShadow = true;
+    this.stylusElbowPivot.add(forearmBody);
+
+    const forearmRodGeo = this.trackGeo(new THREE.CylinderGeometry(0.02, 0.022, 1.28, 10));
+    [-0.088, 0.088].forEach((xOff) => {
+      const rod = new THREE.Mesh(forearmRodGeo, brassMat);
+      rod.position.set(xOff, 0.66, 0);
+      this.stylusElbowPivot.add(rod);
+    });
+
+    const forearmCollar = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.105, 0.02, 8, 20)),
+      brassMat,
+    );
+    forearmCollar.rotation.x = Math.PI / 2;
+    forearmCollar.position.set(0, 0.96, 0);
+    this.stylusElbowPivot.add(forearmCollar);
+
+    // Gimbaled Optical WAL Write-Stylus Head at Forearm Tip
+    this.stylusWristPivot.position.set(0, 1.34, 0);
+    this.stylusElbowPivot.add(this.stylusWristPivot);
+
+    const gimbalOuter = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.165, 0.024, 10, 24)),
+      brassMat,
+    );
+    gimbalOuter.rotation.x = Math.PI / 2;
+    this.stylusWristPivot.add(gimbalOuter);
+
+    const opticsBarrel = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.088, 0.068, 0.24, 16)),
+      this.obsidianMat,
+    );
+    opticsBarrel.position.y = -0.06;
+    this.stylusWristPivot.add(opticsBarrel);
+
+    const focusHalo = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.105, 0.018, 8, 24)),
+      stylusOpticalMat,
+    );
+    focusHalo.rotation.x = Math.PI / 2;
+    focusHalo.position.y = -0.16;
+    this.stylusWristPivot.add(focusHalo);
+
+    // Luminous Emerald/Gold/Amber Optical Write-Stylus Needle
+    const stylusTip = new THREE.Mesh(
+      this.trackGeo(new THREE.ConeGeometry(0.056, 0.34, 14)),
+      stylusOpticalMat,
+    );
+    stylusTip.rotation.x = Math.PI;
+    stylusTip.position.y = -0.33;
+    this.stylusWristPivot.add(stylusTip);
+
+    // Luminous Optical Write-Stylus Laser Cone projecting downward onto WAL platen / trench
+    const stylusBeamMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#a7f3d0',
+        emissive: '#10b981',
+        emissiveIntensity: 1.5,
+        roughness: 0.12,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      }),
+    );
+    const stylusBeamMesh = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.015, 0.095, 1.08, 10, 1, true)),
+      stylusBeamMat,
+    );
+    stylusBeamMesh.position.y = -0.96;
+    this.stylusWristPivot.add(stylusBeamMesh);
+
+    // E. Grounded Brass Floor Conduit linking WAL-Recorder Turret -> Replay Console
+    const conduitDuct = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(1.48, 0.08, 0.24)),
+      bronzeMat,
+    );
+    conduitDuct.position.set(1.02, 0.04, -0.18);
+    conduitDuct.rotation.y = -0.18;
+    conduitDuct.receiveShadow = true;
+    this.walRecorderGroup.add(conduitDuct);
+
+    const conduitFiber = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(1.42, 0.025, 0.06)),
+      walCollarMat,
+    );
+    conduitFiber.position.set(1.02, 0.088, -0.18);
+    conduitFiber.rotation.y = -0.18;
+    this.walRecorderGroup.add(conduitFiber);
+
+    // F. Grounded Curved Optical Rewind Arc Ribbon linking WAL Platen Emitter -> Stage 2 -> Stage 3 DebitLedger
+    const rewindCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-3.49, 1.12, 3.0),
+      new THREE.Vector3(-2.98, 2.52, 1.52),
+      new THREE.Vector3(-2.08, 2.74, 0.56),
+      new THREE.Vector3(-1.19, 2.04, 0.0),
+    ]);
+    const rewindArcCoreMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#fef3c7',
+        emissive: '#f59e0b',
+        emissiveIntensity: 1.35,
+        roughness: 0.16,
+        transparent: true,
+        opacity: 0.35,
+        depthWrite: false,
+      }),
+    );
+    const rewindArcSheathMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#fde68a',
+        emissive: '#f59e0b',
+        emissiveIntensity: 1.0,
+        roughness: 0.2,
+        transparent: true,
+        opacity: 0.12,
+        depthWrite: false,
+      }),
+    );
+    const rewindArcCore = new THREE.Mesh(
+      this.trackGeo(new THREE.TubeGeometry(rewindCurve, 24, 0.024, 6, false)),
+      rewindArcCoreMat,
+    );
+    const rewindArcSheath = new THREE.Mesh(
+      this.trackGeo(new THREE.TubeGeometry(rewindCurve, 24, 0.062, 6, false)),
+      rewindArcSheathMat,
+    );
+    this.rootGroup.add(rewindArcCore, rewindArcSheath);
+
+    return {
+      stylusOpticalMat,
+      stylusBeamMesh,
+      stylusBeamMat,
+      chronometerRingMat,
+      walCollarMat,
+      rewindArcCoreMat,
+      rewindArcSheathMat,
+    };
+  }
+
+  private buildPneumaticRailAndFailoverCrane(
+    bronzeMat: THREE.MeshStandardMaterial,
+    brassMat: THREE.MeshStandardMaterial,
+    titaniumMat: THREE.MeshStandardMaterial,
+  ): {
+    craneLensMat: THREE.MeshStandardMaterial;
+    craneBeaconMat: THREE.MeshStandardMaterial;
+    craneBeamMesh: THREE.Mesh;
+    craneBeamMat: THREE.MeshStandardMaterial;
+  } {
+    this.pneumaticGantryGroup.name = 'pneumatic-capsule-rail-and-failover-crane';
+    this.pneumaticGantryGroup.userData.isHeroSubject = true;
+
+    const railY = 2.79;
+    const railZ = -0.78;
+    const railSpan = 13.48;
+
+    // A. 4 Grounded Architectural Obsidian & Brass Gantry Stanchions on rear travertine slab (z = -2.18, y = 0)
+    // Stanchion tops at y = 2.98 stay 1.5+ units BELOW rear signboard sightline -> 0% signboard occlusion!
+    const stanchionXs = [-6.68, -2.38, 2.38, 6.68];
+    const footGeo = this.trackGeo(new THREE.CylinderGeometry(0.28, 0.34, 0.18, 8));
+    const postGeo = this.trackGeo(new THREE.BoxGeometry(0.18, 2.86, 0.22));
+    const bracketGeo = this.trackGeo(new THREE.BoxGeometry(0.14, 0.14, 1.56));
+    const strutGeo = this.trackGeo(new THREE.BoxGeometry(0.08, 0.92, 0.08));
+
+    const footInst = new THREE.InstancedMesh(footGeo, bronzeMat, stanchionXs.length);
+    const postInst = new THREE.InstancedMesh(postGeo, this.obsidianMat, stanchionXs.length);
+    const bracketInst = new THREE.InstancedMesh(bracketGeo, brassMat, stanchionXs.length);
+    const strutInst = new THREE.InstancedMesh(strutGeo, bronzeMat, stanchionXs.length);
+
+    stanchionXs.forEach((sx, idx) => {
+      this.dummy.position.set(sx, 0.09, -2.18);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      footInst.setMatrixAt(idx, this.dummy.matrix);
+
+      this.dummy.position.set(sx, 1.52, -2.18);
+      this.dummy.updateMatrix();
+      postInst.setMatrixAt(idx, this.dummy.matrix);
+
+      this.dummy.position.set(sx, 2.94, -1.48);
+      this.dummy.updateMatrix();
+      bracketInst.setMatrixAt(idx, this.dummy.matrix);
+
+      this.dummy.position.set(sx, 2.48, -1.72);
+      this.dummy.rotation.set(0.68, 0, 0);
+      this.dummy.updateMatrix();
+      strutInst.setMatrixAt(idx, this.dummy.matrix);
+    });
+    footInst.instanceMatrix.needsUpdate = true;
+    postInst.instanceMatrix.needsUpdate = true;
+    bracketInst.instanceMatrix.needsUpdate = true;
+    strutInst.instanceMatrix.needsUpdate = true;
+    postInst.castShadow = true;
+    footInst.receiveShadow = true;
+    this.pneumaticGantryGroup.add(footInst, postInst, bracketInst, strutInst);
+
+    // B. Twin Parallel Champagne-Brass Overhead Pneumatic Guide Rails + End Caps
+    const guideRailGeo = this.trackGeo(new THREE.CylinderGeometry(0.042, 0.042, railSpan, 12));
+    guideRailGeo.rotateZ(Math.PI / 2);
+    const upperRail = new THREE.Mesh(guideRailGeo, brassMat);
+    upperRail.position.set(0, railY + 0.15, railZ);
+    const lowerRail = new THREE.Mesh(guideRailGeo, brassMat);
+    lowerRail.position.set(0, railY - 0.15, railZ);
+    this.pneumaticGantryGroup.add(upperRail, lowerRail);
+
+    const endCapGeo = this.trackGeo(new THREE.CylinderGeometry(0.21, 0.21, 0.18, 16));
+    endCapGeo.rotateZ(Math.PI / 2);
+    [-railSpan * 0.5, railSpan * 0.5].forEach((xPos) => {
+      const cap = new THREE.Mesh(endCapGeo, bronzeMat);
+      cap.position.set(xPos, railY, railZ);
+      this.pneumaticGantryGroup.add(cap);
+    });
+
+    // Translucent Smoked-Quartz Pneumatic Tube enclosing the gliding event capsules
+    const tubeMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#bfe8f2',
+        roughness: 0.12,
+        metalness: 0.18,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+      }),
+    );
+    const vacuumTubeGeo = this.trackGeo(
+      new THREE.CylinderGeometry(0.145, 0.145, railSpan - 0.22, 12, 1, true),
+    );
+    vacuumTubeGeo.rotateZ(Math.PI / 2);
+    const vacuumTube = new THREE.Mesh(vacuumTubeGeo, tubeMat);
+    vacuumTube.position.set(0, railY, railZ);
+    this.pneumaticGantryGroup.add(vacuumTube);
+
+    // 14 Instanced Brass Pneumatic Tube Clasp Rings (1 drawCall!)
+    const claspGeo = this.trackGeo(new THREE.TorusGeometry(0.162, 0.02, 8, 20));
+    claspGeo.rotateY(Math.PI / 2);
+    const claspInst = new THREE.InstancedMesh(claspGeo, brassMat, 14);
+    for (let i = 0; i < 14; i++) {
+      const x = -6.2 + (i / 13) * 12.4;
+      this.dummy.position.set(x, railY, railZ);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      claspInst.setMatrixAt(i, this.dummy.matrix);
+    }
+    claspInst.instanceMatrix.needsUpdate = true;
+    this.pneumaticGantryGroup.add(claspInst);
+
+    // C. 3 Sleek Brass-and-Cyan Automated Event-Capsules Gliding Inside the Pneumatic Rail
+    const capBodyGeo = this.trackGeo(new THREE.CylinderGeometry(0.095, 0.095, 0.36, 16));
+    capBodyGeo.rotateZ(Math.PI / 2);
+    const capConeGeo = this.trackGeo(new THREE.CylinderGeometry(0.045, 0.102, 0.15, 14));
+    capConeGeo.rotateZ(Math.PI / 2);
+    const sealRingGeo = this.trackGeo(new THREE.TorusGeometry(0.106, 0.018, 8, 18));
+    sealRingGeo.rotateY(Math.PI / 2);
+
+    for (let i = 0; i < 3; i++) {
+      const capGroup = new THREE.Group();
+      capGroup.position.set(-4.0 + i * 4.0, railY, railZ);
+
+      const coreMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#cffafe',
+          emissive: '#06c8e8',
+          emissiveIntensity: 1.55,
+          roughness: 0.16,
+          metalness: 0.35,
+        }),
+      );
+      const body = new THREE.Mesh(capBodyGeo, coreMat);
+      capGroup.add(body);
+
+      const nose = new THREE.Mesh(capConeGeo, brassMat);
+      nose.position.x = 0.255;
+      capGroup.add(nose);
+
+      const tail = new THREE.Mesh(capConeGeo, brassMat);
+      tail.rotation.y = Math.PI;
+      tail.position.x = -0.255;
+      capGroup.add(tail);
+
+      [-0.14, 0.14].forEach((xOff) => {
+        const seal = new THREE.Mesh(sealRingGeo, this.obsidianMat);
+        seal.position.x = xOff;
+        capGroup.add(seal);
+      });
+
+      this.pneumaticGantryGroup.add(capGroup);
+      this.pneumaticCapsules.push({
+        group: capGroup,
+        coreMat,
+        phaseOffset: i / 3,
+      });
+    }
+
+    // D. Articulated Self-Healing Failover Relay Crane Carriage (rides twin overhead rails -> cantilevers over Saga drums!)
+    this.failoverCraneGroup.name = 'self-healing-failover-relay-crane';
+    this.failoverCraneGroup.position.set(STAGE_START_X + STAGE_SPACING * 2, railY, railZ);
+    this.pneumaticGantryGroup.add(this.failoverCraneGroup);
+
+    const bogieChassis = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.84, 0.38, 0.34)),
+      this.obsidianMat,
+    );
+    bogieChassis.castShadow = true;
+    this.failoverCraneGroup.add(bogieChassis);
+
+    const bogieTrim = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.9, 0.08, 0.38)),
+      brassMat,
+    );
+    bogieTrim.position.y = 0.16;
+    this.failoverCraneGroup.add(bogieTrim);
+
+    // 4 Grooved Brass Rail Rollers gripping upper & lower rails
+    const rollerGeo = this.trackGeo(new THREE.CylinderGeometry(0.068, 0.068, 0.14, 14));
+    rollerGeo.rotateX(Math.PI / 2);
+    [-0.32, 0.32].forEach((xOff) => {
+      [-0.16, 0.16].forEach((yOff) => {
+        const roller = new THREE.Mesh(rollerGeo, brassMat);
+        roller.position.set(xOff, yOff, 0);
+        this.failoverCraneGroup.add(roller);
+      });
+    });
+
+    const craneBeaconMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#e0f2fe',
+        emissive: '#06c8e8',
+        emissiveIntensity: 1.5,
+        roughness: 0.16,
+        metalness: 0.35,
+      }),
+    );
+    const beaconDome = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.11, 0.14, 0.16, 16)),
+      craneBeaconMat,
+    );
+    beaconDome.position.set(0, 0.28, 0);
+    this.failoverCraneGroup.add(beaconDome);
+
+    // Forward Cantilever Brass Jib extending cleanly from railZ (-0.78) to Saga drum centerline (z = 0.0 -> local +0.78)
+    const jibBeam = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.22, 0.12, 0.92)),
+      brassMat,
+    );
+    jibBeam.position.set(0, 0.12, 0.42);
+    jibBeam.castShadow = true;
+    this.failoverCraneGroup.add(jibBeam);
+
+    [-0.14, 0.14].forEach((xOff) => {
+      const brace = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.045, 0.055, 0.86)),
+        titaniumMat,
+      );
+      brace.position.set(xOff, -0.02, 0.4);
+      brace.rotation.x = -0.22;
+      this.failoverCraneGroup.add(brace);
+    });
+
+    // Telescoping Vertical Failover Mast & 3-Prong Horological Brass Caliper Grappler (directly over active drum crown!)
+    this.craneMastGroup.position.set(0, -0.14, 0.78);
+    this.failoverCraneGroup.add(this.craneMastGroup);
+
+    const mastCylinder = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.085, 0.11, 0.36, 16)),
+      this.obsidianMat,
+    );
+    mastCylinder.position.y = 0.12;
+    this.craneMastGroup.add(mastCylinder);
+
+    const grapplerCrown = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.26, 0.032, 10, 24)),
+      brassMat,
+    );
+    grapplerCrown.rotation.x = Math.PI / 2;
+    grapplerCrown.position.y = -0.04;
+    this.craneMastGroup.add(grapplerCrown);
+
+    const craneLensMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#ecfeff',
+        emissive: '#06c8e8',
+        emissiveIntensity: 1.55,
+        roughness: 0.14,
+        metalness: 0.3,
+      }),
+    );
+    const grapplerLens = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.16, 0.026, 8, 24)),
+      craneLensMat,
+    );
+    grapplerLens.rotation.x = Math.PI / 2;
+    grapplerLens.position.y = -0.09;
+    this.craneMastGroup.add(grapplerLens);
+
+    // 3 Articulated Brass Caliper Prongs spaced 120 deg apart
+    const prongGeo = this.trackGeo(new THREE.BoxGeometry(0.045, 0.24, 0.06));
+    for (let i = 0; i < 3; i++) {
+      const ang = (i / 3) * Math.PI * 2;
+      const pivot = new THREE.Group();
+      pivot.position.set(Math.cos(ang) * 0.24, -0.06, Math.sin(ang) * 0.24);
+      pivot.rotation.y = -ang;
+      const finger = new THREE.Mesh(prongGeo, brassMat);
+      finger.position.set(0.04, -0.11, 0);
+      finger.rotation.z = -0.26;
+      pivot.add(finger);
+      this.craneMastGroup.add(pivot);
+      this.craneProngPivots.push(pivot);
+    }
+
+    // Vertical Luminous Failover Relay Lock Beam descending into active Saga drum core
+    const craneBeamMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#a5f3fc',
+        emissive: '#06c8e8',
+        emissiveIntensity: 1.45,
+        roughness: 0.14,
+        transparent: true,
+        opacity: 0.36,
+        depthWrite: false,
+      }),
+    );
+    const craneBeamMesh = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.06, 0.23, 0.92, 10, 1, true)),
+      craneBeamMat,
+    );
+    craneBeamMesh.position.y = -0.56;
+    this.craneMastGroup.add(craneBeamMesh);
+
+    return { craneLensMat, craneBeaconMat, craneBeamMesh, craneBeamMat };
   }
 
   private buildEventReplayConsole(
@@ -821,11 +1161,10 @@ export class LivingChronicleActors {
     holoMat: THREE.MeshStandardMaterial;
   } {
     this.consoleGroup.name = 'event-replay-console';
-    this.consoleGroup.position.set(-2.46, 0.0, 3.36);
-    this.consoleGroup.rotation.y = 0.12;
+    this.consoleGroup.position.set(-2.32, 0.0, 3.36);
+    this.consoleGroup.rotation.y = 0.1;
     this.consoleGroup.userData.isHeroSubject = true;
 
-    // Grounded architectural bronze base plinth + tapered pedestal column
     const basePlinth = new THREE.Mesh(
       this.trackGeo(new THREE.BoxGeometry(1.16, 0.14, 0.74)),
       bronzeMat,
@@ -850,7 +1189,6 @@ export class LivingChronicleActors {
     pedestal.castShadow = true;
     this.consoleGroup.add(pedestal);
 
-    // Ergonomic Sloped Command Desk with 4 Illuminated Phase Keys
     const deskGroup = new THREE.Group();
     deskGroup.position.set(0, 1.02, 0.08);
     deskGroup.rotation.x = 0.28;
@@ -870,7 +1208,6 @@ export class LivingChronicleActors {
     deskBrassTrim.position.y = -0.04;
     deskGroup.add(deskBrassTrim);
 
-    // 4 Illuminated Physical Phase Keys (Gold / Crimson / Cyan / Emerald)
     const padGeo = this.trackGeo(new THREE.BoxGeometry(0.24, 0.035, 0.18));
     CHRONICLE_ACTIVITY_PHASES.forEach((spec, i) => {
       const padMat = this.trackMat(
@@ -888,7 +1225,6 @@ export class LivingChronicleActors {
       deskGroup.add(pad);
     });
 
-    // Panoramic Illuminated Event Log & Snapshot Display Frame
     const screenSupport = new THREE.Mesh(
       this.trackGeo(new THREE.BoxGeometry(0.18, 0.44, 0.14)),
       brassMat,
@@ -933,7 +1269,6 @@ export class LivingChronicleActors {
     screenPlane.position.z = 0.042;
     screenFrameGroup.add(screenPlane);
 
-    // Floating Holographic Snapshot Halo above Console
     const holoMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: '#22d3ee',
@@ -974,7 +1309,6 @@ export class LivingChronicleActors {
     this.workerPodRoot.position.set(0.56, 0.0, 3.35);
     this.workerPodRoot.userData.isHeroSubject = true;
 
-    // Grounded Octagonal Checkpoint Dock Pedestal
     const dockBase = new THREE.Mesh(
       this.trackGeo(new THREE.CylinderGeometry(0.92, 1.04, 0.18, 8)),
       bronzeMat,
@@ -992,7 +1326,6 @@ export class LivingChronicleActors {
     dockCollar.position.y = 0.2;
     this.workerPodRoot.add(dockCollar);
 
-    // Expanding Crimson Alert Ring around Dock Base (blazes in Worker Crash phase)
     const alertMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: '#ef4444',
@@ -1012,7 +1345,6 @@ export class LivingChronicleActors {
     alertRing.position.y = 0.24;
     this.workerPodRoot.add(alertRing);
 
-    // Floating Articulated Worker Pod Capsule
     this.workerPodBody.position.set(0, 1.06, 0);
     this.workerPodRoot.add(this.workerPodBody);
 
@@ -1031,7 +1363,6 @@ export class LivingChronicleActors {
     );
     this.workerPodBody.add(coreCyl);
 
-    // Translucent Quartz Containment Hull
     const glassMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: '#cfeff5',
@@ -1048,7 +1379,6 @@ export class LivingChronicleActors {
     );
     this.workerPodBody.add(hullSleeve);
 
-    // Beveled Titanium Top & Bottom Pod Caps
     const capGeo = this.trackGeo(new THREE.CylinderGeometry(0.32, 0.45, 0.2, 16));
     const topCap = new THREE.Mesh(capGeo, titaniumMat);
     topCap.position.y = 0.43;
@@ -1061,7 +1391,6 @@ export class LivingChronicleActors {
     botCap.castShadow = true;
     this.workerPodBody.add(botCap);
 
-    // 4 Brass Stabilizer Ribs around Pod Capsule
     const ribGeo = this.trackGeo(new THREE.BoxGeometry(0.055, 0.82, 0.085));
     for (let i = 0; i < 4; i++) {
       const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
@@ -1071,7 +1400,6 @@ export class LivingChronicleActors {
       this.workerPodBody.add(rib);
     }
 
-    // Dual Rotating Containment Gyro Rings
     const gyroMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: '#d8b268',
@@ -1094,7 +1422,6 @@ export class LivingChronicleActors {
     gyroInner.rotation.x = Math.PI / 3;
     this.workerPodBody.add(gyroInner);
 
-    // Blazing Cyan-Gold Vertical Resurrection Scan Ring (sweeps up/down during Event Replay)
     const scanMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: '#05445e',
@@ -1204,8 +1531,8 @@ export class LivingChronicleActors {
 
     // Beam A: Top Holo-Emitter above Console -> Sealed Checkpoint Core (Stage 3 DebitLedger)
     const curveA = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-2.46, 2.08, 3.28),
-      new THREE.Vector3(-1.98, 2.74, 1.72),
+      new THREE.Vector3(-2.32, 2.08, 3.28),
+      new THREE.Vector3(-1.86, 2.72, 1.68),
       new THREE.Vector3(-1.19, 2.24, 0.0),
     ]);
     const coreA = new THREE.Mesh(
@@ -1218,10 +1545,10 @@ export class LivingChronicleActors {
     );
     guardGroup.add(coreA, sheathA);
 
-    // Beam B: Console Right Side Output Port (clear of screen bezel!) -> Worker Pod -> PGlite Outbox Vault
+    // Beam B: Console Right Side Output Port -> Worker Pod -> PGlite Outbox Vault
     const curveB = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-1.62, 1.14, 3.35),
-      new THREE.Vector3(-0.56, 1.36, 3.35),
+      new THREE.Vector3(-1.48, 1.14, 3.35),
+      new THREE.Vector3(-0.48, 1.36, 3.35),
       new THREE.Vector3(0.56, 1.1, 3.35),
       new THREE.Vector3(2.06, 1.32, 3.3),
       new THREE.Vector3(3.57, 0.98, 3.25),
@@ -1236,7 +1563,6 @@ export class LivingChronicleActors {
     );
     guardGroup.add(coreB, sheathB);
 
-    // Sculpted Snapshot Vault Seal Crowns (Stage 3 Core + Worker Pod + Console)
     const sealMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: '#a7f3d0',
@@ -1281,18 +1607,15 @@ export class LivingChronicleActors {
       target.add(lockCrystal);
     };
 
-    // Main Vault Seal above Stage 3 (DebitLedger)
     this.vaultSealCoreGroup.position.set(-1.19, 2.74, 0.0);
     buildSealCrown(this.vaultSealCoreGroup, 0.82, 0.18);
     guardGroup.add(this.vaultSealCoreGroup);
 
-    // Verification Crown above Crash-Recovery Worker Pod
     this.vaultSealPodGroup.position.set(0.56, 2.18, 3.35);
     buildSealCrown(this.vaultSealPodGroup, 0.58, 0.13);
     guardGroup.add(this.vaultSealPodGroup);
 
-    // Verification Crown above Console
-    this.vaultSealConsoleGroup.position.set(-2.46, 2.34, 3.28);
+    this.vaultSealConsoleGroup.position.set(-2.32, 2.34, 3.28);
     buildSealCrown(this.vaultSealConsoleGroup, 0.42, 0.1);
     guardGroup.add(this.vaultSealConsoleGroup);
 
@@ -1330,6 +1653,10 @@ export class LivingChronicleActors {
     this.director.setPhase(phaseId, { pauseAutoCycle: true, snapPose });
   }
 
+  public setWorkflowContext(ctx: ChronicleWorkflowVisualContext): void {
+    this.workflowContext = ctx;
+  }
+
   public setLightingPreset(preset: LightingPreset): void {
     this.lightingPreset = preset;
   }
@@ -1344,50 +1671,23 @@ export class LivingChronicleActors {
     const pose = this.director.getPose();
 
     const daylightBoost = this.lightingPreset === 'daylight' ? 0.85 : 1.05;
+    const ws = this.workflowContext.workflowStatus;
+    const isCompensating = ws === 'COMPENSATED' || ws === 'COMPENSATING';
+    const isCrashMode =
+      this.currentPhaseId === 'worker_crash' ||
+      ws === 'CRASHED' ||
+      !this.workflowContext.hashChainValid;
+    const isReplayMode = this.currentPhaseId === 'event_replay';
+    const isRewindArcActive = isCrashMode || isReplayMode || isCompensating;
 
-    // 1. Animate 3D Principal Reliability Engineer (breathing, blinking, head glance, console typing & verification check)
-    const breathe = Math.sin(elapsedSec * 2.15) * 0.016;
-    this.torsoGroup.position.y = 1.04 + breathe;
-    this.torsoGroup.rotation.x = 0.04 * pose.engineerConsoleReach;
-
-    // Head warm expressive nod + glance between viewer, console, and vault
-    const alertShake = pose.podAlertPulse > 0.35 ? Math.sin(elapsedSec * 5.2) * 0.06 * pose.podAlertPulse : 0;
-    this.headGroup.rotation.y =
-      Math.sin(elapsedSec * 0.72) * 0.16 + pose.engineerConsoleReach * 0.14 + alertShake;
-    this.headGroup.rotation.x =
-      -0.04 + Math.sin(elapsedSec * 1.45) * 0.035 + pose.engineerConsoleReach * 0.06 - pose.engineerCelebrate * 0.08;
-    this.headGroup.rotation.z = Math.sin(elapsedSec * 0.9) * 0.035;
-
-    // Smooth periodic blink (~every 3.7s)
-    const blinkCycle = elapsedSec % 3.7;
-    const blinkScaleY =
-      blinkCycle > 3.52 ? Math.max(0.12, Math.abs((blinkCycle - 3.61) / 0.09)) : 1.0;
-    this.eyeLeftGroup.scale.y = blinkScaleY;
-    this.eyeRightGroup.scale.y = blinkScaleY;
-
-    // Eyebrows lift slightly with alertness or celebration
-    const browLift = pose.engineerAlertness * 0.012 + pose.engineerCelebrate * 0.008;
-    this.browLeftMesh.position.y = 0.266 + browLift;
-    this.browRightMesh.position.y = 0.266 + browLift;
-
-    // Left Arm (+X local) reaches comfortably toward Illuminated Event-Replay Console
-    const typingOsc = Math.sin(elapsedSec * (4.2 + pose.engineerConsoleReach * 4.5)) * 0.075;
-    this.leftArmPivot.rotation.x = -0.58 - pose.engineerConsoleReach * 0.42 + typingOsc;
-    this.leftArmPivot.rotation.z = 0.38 + pose.engineerConsoleReach * 0.26;
-    this.leftForearmPivot.rotation.x = -0.52 - pose.engineerConsoleReach * 0.25 + typingOsc * 0.7;
-
-    // Right Arm (-X local) holds Chronicle Audit Tablet & lifts in confident verification gesture during Zero-Loss OK
-    const celebLift = pose.engineerCelebrate;
-    this.rightArmPivot.rotation.x =
-      -0.38 - celebLift * 0.62 + Math.sin(elapsedSec * 1.6) * 0.05;
-    this.rightArmPivot.rotation.z = -0.14 - celebLift * 0.18;
-    this.rightForearmPivot.rotation.x = -0.64 - celebLift * 0.28;
-
-    // Determine primary & secondary phase colors smoothly
-    if (this.currentPhaseId === 'worker_crash') {
+    // Determine primary & secondary phase colors cleanly (LIFO Compensation forces warm amber!)
+    if (isCompensating) {
+      this.tmpColorA.copy(this.colorAmber);
+      this.tmpColorB.copy(this.colorGold);
+    } else if (isCrashMode) {
       this.tmpColorA.copy(this.colorCrimson);
       this.tmpColorB.copy(this.colorAmber);
-    } else if (this.currentPhaseId === 'event_replay') {
+    } else if (isReplayMode) {
       this.tmpColorA.copy(this.colorCyan);
       this.tmpColorB.copy(this.colorGold);
     } else if (this.currentPhaseId === 'zero_loss_ok') {
@@ -1395,31 +1695,182 @@ export class LivingChronicleActors {
       this.tmpColorB.copy(this.colorGold);
     } else {
       this.tmpColorA.copy(this.colorGold);
-      this.tmpColorB.copy(this.colorCyan);
+      this.tmpColorB.copy(this.colorEmerald);
     }
 
-    // Engineer headset LED + chest SRE badge react to active phase
-    this.headsetLedMat.emissive.copy(this.tmpColorA);
-    this.headsetLedMat.emissiveIntensity = (1.15 + Math.sin(elapsedSec * 5.0) * 0.35) * daylightBoost;
-    this.chestBadgeMat.emissive.copy(this.tmpColorA);
-    this.chestBadgeMat.emissiveIntensity = (0.9 + Math.sin(elapsedSec * 3.5) * 0.25) * daylightBoost;
+    // 1. Animate Primary Actor: Horological Brass WAL-Recorder Stylus Arm & Spinning SHA-256 Chronometer Gear
+    const effectiveGearRpm = isCompensating
+      ? -2.1
+      : isCrashMode
+        ? Math.min(-1.35, pose.chronometerGearRpm)
+        : pose.chronometerGearRpm;
+    this.gearAngleRad += dt * 1.45 * effectiveGearRpm;
 
-    // 2. Animate Illuminated Event Log & Snapshot Console
+    // Subtle horological escapement locking detent micro-step on master gear
+    const escapementTick = Math.sin(elapsedSec * 9.5) * 0.018;
+    this.masterGearGroup.rotation.z = -this.gearAngleRad + escapementTick;
+    this.escapementGearGroup.rotation.z = this.gearAngleRad * (20 / 12) - escapementTick * 1.6;
+    this.balanceWheelGroup.rotation.z =
+      Math.sin(elapsedSec * (isRewindArcActive ? 13.5 : 8.2)) * 0.62;
+    this.walPlatenDrum.rotation.x = this.gearAngleRad * 1.35;
+
+    // Articulated 3-axis WAL-Recorder Stylus Arm sweeping over active event drum & reversing cleanly in rewind arcs
+    const sweepRate = isCompensating ? -1.9 : pose.stylusSweepSpeed;
+    this.stylusSweepClock += dt * sweepRate;
+    const sweepOsc = Math.sin(this.stylusSweepClock * 1.55);
+
+    // Negative rotation.y aims turret toward +X/-Z (Stage 2/3 & WAL platen) in iconic side-profile silhouette!
+    const baseAimYaw = isCrashMode
+      ? -0.92 + Math.sin(elapsedSec * 6.0) * 0.1
+      : isReplayMode
+        ? -0.78 + sweepOsc * 0.34
+        : isCompensating
+          ? -0.68 - Math.abs(sweepOsc) * 0.38
+          : -0.74 + sweepOsc * 0.24;
+    this.stylusTurretPivot.rotation.y = baseAimYaw;
+
+    // Dramatic Swiss watchmaker gooseneck silhouette: lower truss leans slightly back (+0.16), elbow arches forward-down (-1.78)!
+    const rewindLift = isCompensating ? 0.85 : isCrashMode ? 1.0 : pose.stylusRewindArc;
+    const shoulderPitch = 0.16 - rewindLift * 0.24 + Math.cos(this.stylusSweepClock * 1.55) * 0.06;
+    const elbowPitch = -1.78 + rewindLift * 0.34 + Math.sin(this.stylusSweepClock * 2.2) * 0.08;
+    this.stylusShoulderPivot.rotation.x = shoulderPitch;
+    this.stylusElbowPivot.rotation.x = elbowPitch;
+    // Counter-pitch gimbal wrist so luminous optical write-stylus stays vertical & poised over drum/platen
+    this.stylusWristPivot.rotation.x = -(shoulderPitch + elbowPitch) + 0.14;
+    this.stylusWristPivot.rotation.z = Math.sin(elapsedSec * 2.8) * 0.05;
+
+    // Optical write-stylus & chronometer ring glow emerald/gold in nominal, amber rewind on crash/compensation, cyan-gold on replay
+    const stylusGlowColor = isCompensating
+      ? this.colorAmber
+      : isCrashMode
+        ? this.colorAmber
+        : isReplayMode
+          ? this.colorCyan
+          : this.colorEmerald;
+    this.stylusOpticalMat.emissive.copy(stylusGlowColor);
+    this.stylusOpticalMat.emissiveIntensity =
+      (1.35 + Math.abs(Math.sin(elapsedSec * 5.2)) * 0.45) * daylightBoost;
+
+    this.stylusBeamMat.emissive.copy(stylusGlowColor);
+    this.stylusBeamMat.color.copy(stylusGlowColor);
+    this.stylusBeamMat.opacity = 0.28 + Math.abs(Math.sin(elapsedSec * 4.2)) * 0.24;
+    this.stylusBeamMesh.scale.set(1.0 + rewindLift * 0.22, 1.0, 1.0 + rewindLift * 0.22);
+
+    this.chronometerRingMat.emissive.copy(this.tmpColorA);
+    this.chronometerRingMat.emissiveIntensity =
+      (1.05 + Math.sin(elapsedSec * 4.5) * 0.28) * daylightBoost;
+    this.walCollarMat.emissive.copy(stylusGlowColor);
+    this.walCollarMat.emissiveIntensity = (1.0 + rewindLift * 0.55) * daylightBoost;
+
+    // Luminous Amber / Cyan Optical Rewind Arc sweeping WAL-Recorder -> Stage 2 -> Stage 3 DebitLedger
+    const arcColor =
+      isCompensating || isCrashMode
+        ? this.colorAmber
+        : isReplayMode
+          ? this.colorCyan
+          : this.colorEmerald;
+    const arcStrength = isCompensating
+      ? 1.0
+      : isCrashMode
+        ? 1.0
+        : isReplayMode
+          ? 0.92
+          : Math.max(0.22, pose.stylusRewindArc);
+    const arcPulse = 0.8 + Math.sin(elapsedSec * (isRewindArcActive ? 7.5 : 3.0)) * 0.2;
+    this.rewindArcCoreMat.emissive.copy(arcColor);
+    this.rewindArcCoreMat.color.copy(arcColor);
+    this.rewindArcCoreMat.emissiveIntensity = (0.85 + arcStrength * 0.95) * arcPulse * daylightBoost;
+    this.rewindArcCoreMat.opacity = Math.min(0.95, 0.24 + arcStrength * 0.68);
+    this.rewindArcSheathMat.emissive.copy(arcColor);
+    this.rewindArcSheathMat.opacity = Math.min(0.36, 0.08 + arcStrength * 0.24);
+
+    // 2. Animate Secondary Actor: Overhead Pneumatic Event-Capsule Rail & Self-Healing Failover Relay Crane
+    const railDir = isCompensating ? -1.65 : isCrashMode ? -0.35 : pose.pneumaticRailDir;
+    this.capsuleTrackPhase = (this.capsuleTrackPhase + dt * 0.14 * railDir + 10.0) % 1.0;
+
+    const capsuleGlow = isCompensating
+      ? this.colorAmber
+      : isCrashMode
+        ? this.colorCrimson
+        : isReplayMode
+          ? this.colorCyan
+          : this.colorCyan;
+    for (let i = 0; i < this.pneumaticCapsules.length; i++) {
+      const cap = this.pneumaticCapsules[i];
+      const u = (this.capsuleTrackPhase + cap.phaseOffset) % 1.0;
+      const xPos = -6.15 + u * 12.3;
+      cap.group.position.x = xPos;
+      cap.group.rotation.x = elapsedSec * (railDir >= 0 ? 1.8 : -2.4) + i * 2.1;
+      cap.coreMat.emissive.copy(i === 1 && !isCompensating && !isCrashMode ? this.colorGold : capsuleGlow);
+      cap.coreMat.emissiveIntensity = (1.35 + Math.sin(elapsedSec * 4.8 + i) * 0.28) * daylightBoost;
+    }
+
+    // Failover Relay Crane tracks active drum cleanly (Locks Stage 3 on SIGKILL, reverses Stage 5->1 on LIFO!)
+    let targetCraneX = STAGE_START_X + 2 * STAGE_SPACING; // Default Stage 3 (-1.19)
+    if (isCompensating) {
+      // Smooth LIFO right-to-left unwind sweep: Stage 5 (+3.57) -> Stage 1 (-5.95)
+      const lifoU = (elapsedSec * 0.34) % 1.0;
+      targetCraneX = STAGE_START_X + (4.2 - lifoU * 4.2) * STAGE_SPACING;
+    } else if (isCrashMode) {
+      // Clamp directly over Stage 3 DebitLedger (-1.19)
+      targetCraneX = STAGE_START_X + 2 * STAGE_SPACING;
+    } else if (isReplayMode) {
+      // Sweep deterministically Stages 1 -> 2 -> 3
+      const repU = (elapsedSec * 0.45) % 1.0;
+      targetCraneX = STAGE_START_X + repU * 2.2 * STAGE_SPACING;
+    } else if (this.currentPhaseId === 'zero_loss_ok') {
+      targetCraneX = STAGE_START_X + 2.5 * STAGE_SPACING + Math.sin(elapsedSec * 0.65) * 1.4;
+    } else {
+      // Nominal patrol smoothly gliding across all 6 Saga event drums
+      const patrolU = (Math.sin(elapsedSec * 0.42) + 1) * 0.5;
+      targetCraneX = STAGE_START_X + patrolU * 5 * STAGE_SPACING;
+    }
+
+    const craneAlpha = 1 - Math.exp(-5.5 * dt);
+    this.craneX += (targetCraneX - this.craneX) * craneAlpha;
+    this.failoverCraneGroup.position.x = this.craneX;
+
+    // Telescoping mast lowers smoothly toward active drum crown without clipping (y = -0.14..-0.40)
+    const engageDepth = isCompensating ? 0.92 : isCrashMode ? 1.0 : pose.craneEngageDepth;
+    this.craneMastGroup.position.y = -0.14 - engageDepth * 0.24 + Math.sin(elapsedSec * 3.2) * 0.02;
+
+    const prongFlare = 0.14 + engageDepth * 0.34 + Math.sin(elapsedSec * 5.0) * 0.05;
+    for (let i = 0; i < this.craneProngPivots.length; i++) {
+      this.craneProngPivots[i].rotation.z = prongFlare;
+    }
+
+    const craneGlow = isCompensating
+      ? this.colorAmber
+      : isCrashMode
+        ? this.colorCrimson
+        : isReplayMode
+          ? this.colorCyan
+          : this.colorEmerald;
+    this.craneLensMat.emissive.copy(craneGlow);
+    this.craneLensMat.emissiveIntensity = (1.35 + engageDepth * 0.55) * daylightBoost;
+    this.craneBeaconMat.emissive.copy(craneGlow);
+    this.craneBeaconMat.emissiveIntensity =
+      (1.1 + Math.abs(Math.sin(elapsedSec * 6.0)) * 0.65) * daylightBoost;
+    this.craneBeamMat.emissive.copy(craneGlow);
+    this.craneBeamMat.color.copy(craneGlow);
+    this.craneBeamMat.opacity = 0.2 + engageDepth * 0.32;
+    this.craneBeamMesh.scale.set(1.0 + engageDepth * 0.18, 0.85 + engageDepth * 0.25, 1.0 + engageDepth * 0.18);
+
+    // 3. Animate Illuminated Event Log & Snapshot Console
     this.consoleScreenMat.emissive.lerpColors(
       this.colorWhite,
       this.tmpColorA,
-      this.currentPhaseId === 'worker_crash' ? 0.36 : 0.18,
+      isCrashMode ? 0.36 : 0.18,
     );
     this.consoleScreenMat.emissiveIntensity =
       (0.84 + Math.sin(elapsedSec * 3.2) * 0.1 + pose.replayWaveActive * 0.22) * daylightBoost;
 
-    this.consoleHoloRing.rotation.z = elapsedSec * (0.9 + pose.replayWaveActive * 1.8);
+    this.consoleHoloRing.rotation.z = elapsedSec * (0.9 + pose.replayWaveActive * 1.8) * (isCompensating ? -1 : 1);
     this.consoleHoloRing.position.y = 2.08 + Math.sin(elapsedSec * 2.2) * 0.05;
     this.consoleHoloMat.emissive.copy(this.tmpColorA);
     this.consoleHoloMat.color.copy(this.tmpColorA);
     this.consoleHoloMat.emissiveIntensity = (1.1 + pose.replayWaveActive * 0.7) * daylightBoost;
 
-    // Highlight active console phase key pad
     for (let i = 0; i < this.consolePhasePadMats.length; i++) {
       const isCurrent = CHRONICLE_ACTIVITY_PHASES[i].id === this.currentPhaseId;
       this.consolePhasePadMats[i].emissiveIntensity = isCurrent
@@ -1427,14 +1878,16 @@ export class LivingChronicleActors {
         : 0.25;
     }
 
-    // 3. Animate Crash-Recovery Worker Pod (Nominal -> Faulted Crimson Tilt -> Cyan Scan -> Restored Emerald)
-    const hoverBob = Math.sin(elapsedSec * 2.4) * 0.08 * (1 - pose.podFaulted * 0.75);
+    // 4. Animate Crash-Recovery Worker Pod
+    const effectiveFaulted = isCrashMode ? Math.max(0.85, pose.podFaulted) : pose.podFaulted;
+    const hoverBob = Math.sin(elapsedSec * 2.4) * 0.08 * (1 - effectiveFaulted * 0.75);
     const faultJitter =
-      pose.podFaulted > 0.1 ? Math.sin(elapsedSec * 19.0) * 0.032 * pose.podFaulted : 0;
-    this.workerPodBody.position.y = 1.08 + hoverBob - pose.podFaulted * 0.14;
-    this.workerPodBody.rotation.z = pose.podTilt + faultJitter;
+      effectiveFaulted > 0.1 ? Math.sin(elapsedSec * 19.0) * 0.032 * effectiveFaulted : 0;
+    this.workerPodBody.position.y = 1.08 + hoverBob - effectiveFaulted * 0.14;
+    this.workerPodBody.rotation.z = (isCrashMode ? Math.max(0.24, pose.podTilt) : pose.podTilt) + faultJitter;
     this.workerPodBody.rotation.x = pose.podTilt * 0.45;
-    this.workerPodBody.rotation.y = elapsedSec * (0.45 + pose.podRestored * 0.55 - pose.podFaulted * 0.3);
+    this.workerPodBody.rotation.y =
+      elapsedSec * (0.45 + pose.podRestored * 0.55 - effectiveFaulted * 0.3) * (isCompensating ? -1.4 : 1);
 
     this.podGyroOuter.rotation.x = elapsedSec * (1.2 + pose.replayWaveActive * 1.9);
     this.podGyroOuter.rotation.y = elapsedSec * 0.9;
@@ -1447,39 +1900,39 @@ export class LivingChronicleActors {
     this.podGyroMat.emissive.copy(this.tmpColorA);
     this.podGyroMat.emissiveIntensity = (0.85 + pose.replayWaveActive * 0.75) * daylightBoost;
 
-    // Crimson Alert Ring pulses outward in Worker Crash phase
-    if (pose.podAlertPulse > 0.03) {
+    if (pose.podAlertPulse > 0.03 || isCrashMode) {
       const alertWave = (elapsedSec * 1.45) % 1.0;
+      const pulseWeight = isCrashMode ? Math.max(0.85, pose.podAlertPulse) : pose.podAlertPulse;
       this.podAlertRing.visible = true;
       this.podAlertRing.scale.setScalar(0.86 + alertWave * 0.68);
-      this.podAlertMat.opacity = (1.0 - alertWave) * 0.85 * pose.podAlertPulse;
+      this.podAlertMat.opacity = (1.0 - alertWave) * 0.85 * pulseWeight;
       this.podAlertMat.emissiveIntensity = 1.8 * daylightBoost;
     } else {
       this.podAlertRing.visible = false;
     }
 
-    // Blazing Cyan-Gold Resurrection Scan Ring sweeps up & down over Worker Pod during Event Replay
     if (pose.replayWaveActive > 0.25) {
       this.podScanRing.visible = true;
       const scanOsc = Math.sin(elapsedSec * 5.2);
       this.podScanRing.position.y = 1.06 + scanOsc * 0.56;
       const pulseScale = 0.94 + Math.cos(elapsedSec * 5.2) * 0.14;
       this.podScanRing.scale.setScalar(pulseScale);
-      this.podScanMat.emissive.copy(this.colorCyan);
+      this.podScanMat.emissive.copy(isCompensating ? this.colorAmber : this.colorCyan);
       this.podScanMat.opacity = Math.min(0.92, pose.replayWaveActive * 0.88);
       this.podScanMat.emissiveIntensity = 1.32 * daylightBoost;
     } else {
       this.podScanRing.visible = false;
     }
 
-    // 4. Animate Deterministic Replay Wave Rings sweeping along the 6-Stage Immutable Ledger Bridge
-    this.waveSweepClock = (this.waveSweepClock + dt * (0.28 + pose.replayWaveSpeed * 0.34)) % 1.0;
+    // 5. Animate Deterministic Replay Wave Rings sweeping along the 6-Stage Immutable Ledger Bridge
+    const waveDir = isCompensating ? -1 : 1;
+    this.waveSweepClock =
+      (this.waveSweepClock + dt * (0.28 + pose.replayWaveSpeed * 0.34) * waveDir + 10.0) % 1.0;
     for (let i = 0; i < this.replayWaveRings.length; i++) {
       const ring = this.replayWaveRings[i];
       const u = (this.waveSweepClock + ring.phaseOffset) % 1.0;
 
-      if (this.currentPhaseId === 'worker_crash') {
-        // Rings clamp & flash crimson around Stage 3 (DebitLedger, x = -1.19)
+      if (isCrashMode) {
         const pulse = 0.92 + Math.sin(elapsedSec * 6.5 + i * 1.2) * 0.12;
         ring.mesh.position.set(-1.19 + (i - 1) * 0.52, 1.18, 0);
         ring.mesh.scale.setScalar(pulse);
@@ -1487,41 +1940,38 @@ export class LivingChronicleActors {
         ring.mat.opacity = 0.62;
         ring.mat.emissiveIntensity = 1.25 * daylightBoost;
       } else {
-        // Sweep cleanly left -> right across all 6 ledger stages (-6.6 -> +6.6)
         const xPos = -6.6 + u * 13.2;
         const envelope = Math.sin(u * Math.PI);
         const swell = 0.88 + envelope * (0.24 + pose.replayWaveActive * 0.28);
         ring.mesh.position.set(xPos, 1.18, 0);
         ring.mesh.scale.setScalar(swell);
-        // Alternate rich electric cyan and golden rings during Event Replay
-        const isSecondary = i % 2 === 1 && this.currentPhaseId === 'event_replay';
+        const isSecondary = i % 2 === 1 && isReplayMode;
         ring.mat.emissive.copy(isSecondary ? this.colorGold : this.tmpColorA);
         ring.mat.opacity = envelope * (0.36 + pose.replayWaveActive * 0.58);
         ring.mat.emissiveIntensity = (0.95 + pose.replayWaveActive * 0.45) * daylightBoost;
       }
     }
 
-    // 5. Animate Floating Idempotency Guard Beam & Snapshot Vault Seal Crowns
+    // 6. Animate Floating Idempotency Guard Beam & Snapshot Vault Seal Crowns
     const beamPulse = 0.86 + Math.sin(elapsedSec * 4.4) * 0.14;
-    const beamColor =
-      this.currentPhaseId === 'worker_crash'
-        ? this.colorAmber
-        : this.currentPhaseId === 'event_replay'
-          ? this.colorCyan
-          : this.colorEmerald;
+    const beamColor = isCompensating || isCrashMode
+      ? this.colorAmber
+      : isReplayMode
+        ? this.colorCyan
+        : this.colorEmerald;
     this.guardBeamCoreMat.emissive.copy(beamColor);
     this.guardBeamCoreMat.emissiveIntensity = pose.guardBeamIntensity * 0.95 * beamPulse * daylightBoost;
     this.guardBeamCoreMat.opacity = Math.min(0.95, 0.48 + pose.guardBeamIntensity * 0.38);
     this.guardBeamSheathMat.emissive.copy(beamColor);
     this.guardBeamSheathMat.opacity = Math.min(0.42, 0.14 + pose.guardBeamIntensity * 0.2);
 
-    const crownVisible = pose.verificationCrownScale > 0.04;
+    const crownVisible = pose.verificationCrownScale > 0.04 && !isCrashMode;
     const crownScale = Math.max(0.01, pose.verificationCrownScale);
-    const crownSpin = elapsedSec * (0.85 + pose.vaultSealIntensity * 0.45);
+    const crownSpin = elapsedSec * (0.85 + pose.vaultSealIntensity * 0.45) * (isCompensating ? -1 : 1);
     const crownBob = Math.sin(elapsedSec * 2.6) * 0.06;
 
     this.vaultSealMat.emissive.copy(
-      this.currentPhaseId === 'event_replay' ? this.colorCyan : this.colorEmerald,
+      isCompensating ? this.colorAmber : isReplayMode ? this.colorCyan : this.colorEmerald,
     );
     this.vaultSealMat.color.copy(this.vaultSealMat.emissive);
     this.vaultSealMat.emissiveIntensity = pose.vaultSealIntensity * 1.45 * daylightBoost;
@@ -1543,8 +1993,9 @@ export class LivingChronicleActors {
     this.vaultSealConsoleGroup.rotation.y = crownSpin * 1.3;
     this.vaultSealConsoleGroup.position.y = 2.34 + crownBob * 0.7;
 
-    // 6. Animate 18 Streaming Event Packets (12 along 6-Stage Ledger + 6 along Idempotency Guard Beams)
-    this.packetPhase = (this.packetPhase + dt * 0.22 * pose.packetSpeed) % 1.0;
+    // 7. Animate 18 Streaming Event Packets (reverses cleanly under LIFO Compensation!)
+    const pktDir = isCompensating ? -1.4 : 1.0;
+    this.packetPhase = (this.packetPhase + dt * 0.22 * pose.packetSpeed * pktDir + 10.0) % 1.0;
     for (let i = 0; i < this.packetCount; i++) {
       if (i < 12) {
         const lane = i % 2 === 0 ? -0.64 : 0.64;
@@ -1568,7 +2019,6 @@ export class LivingChronicleActors {
       this.dummy.updateMatrix();
       this.packetInstances.setMatrixAt(i, this.dummy.matrix);
 
-      // Tint alternating packets between primary & secondary phase colors
       const col = i % 3 === 0 ? this.tmpColorB.copy(this.colorGold) : this.tmpColorA;
       this.packetInstances.setColorAt(i, col);
     }

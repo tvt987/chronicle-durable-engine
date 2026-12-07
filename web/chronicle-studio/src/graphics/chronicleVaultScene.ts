@@ -504,8 +504,9 @@ export class ChronicleVaultScene {
     this.workerBeaconOrb = shuttle.beaconOrb;
     this.workerOrbMat = shuttle.orbMat;
 
-    // Wave 18 Living World Ensemble: Principal SRE Architect, Event-Replay Console,
-    // Crash-Recovery Worker Pod, Deterministic Replay Wave Rings & Idempotency Guard Beam
+    // Wave 21C Context-Authentic Horological Automata Ensemble:
+    // Articulated Brass WAL-Recorder Stylus Arm, SHA-256 Chronometer Gear Train,
+    // Overhead Pneumatic Event-Capsule Rail, Failover Relay Crane & Replay Console
     this.livingActors = new LivingChronicleActors({
       bronzeMat: this.bronzeMat,
       brassMat: this.brassMat,
@@ -1364,6 +1365,18 @@ export class ChronicleVaultScene {
     const isRollback = ws === 'COMPENSATED' || ws === 'COMPENSATING';
     const isFaulted = ws === 'CRASHED' || !state.hashChainValid;
 
+    let activeStageIdx = 0;
+    for (const unit of this.stageUnits) {
+      const st = state.stepStates[unit.stepName] ?? 'pending';
+      if (st !== 'pending') activeStageIdx = unit.index;
+    }
+    this.livingActors.setWorkflowContext({
+      workflowStatus: ws,
+      activeStageIndex: activeStageIdx,
+      hasReplayed,
+      hashChainValid: state.hashChainValid,
+    });
+
     let busMode = 0.0;
     let busDir = 1.0;
     let busSpeed = 1.45;
@@ -1534,7 +1547,7 @@ export class ChronicleVaultScene {
     const targetAngle = -(this.currentState.activeTimerSlot / 64) * Math.PI * 2;
     this.timerNeedleGroup.rotation.y = dampValue(this.timerNeedleGroup.rotation.y, targetAngle, 6.0, dt);
 
-    // Update Wave 18 Living World Actors (SRE Engineer, Replay Console, Worker Pod, Replay Waves, Guard Beams)
+    // Update Wave 21C Horological Automata (Brass WAL-Recorder Arm, Chronometer Gears, Pneumatic Rail, Failover Crane, Console & Pod)
     this.livingActors.update(dt, elapsedSec);
   }
 

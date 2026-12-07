@@ -7,12 +7,13 @@ import {
   getChroniclePhaseSpec,
   getNextChroniclePhaseId,
 } from '../chronicleActivityDirector';
+import { CHRONICLE_TOUR_STOPS } from '../chronicleGuidedTour';
 
 const STUDIO_ROOT = process.cwd();
 const SRC_DIR = resolve(STUDIO_ROOT, 'src');
 
-describe('Chronicle Living World Activity Director (Wave 18)', () => {
-  it('defines exactly 4 bilingual phases with positive durations and zero UI emojis', () => {
+describe('Chronicle Living World Activity Director (Wave 21C Horological Automata)', () => {
+  it('defines exactly 4 bilingual phases with positive durations, zero UI emojis, and zero human SRE references', () => {
     expect(CHRONICLE_ACTIVITY_PHASES).toHaveLength(4);
     expect(CHRONICLE_ACTIVITY_PHASES.map((p) => p.id)).toEqual([
       'log_append',
@@ -22,6 +23,7 @@ describe('Chronicle Living World Activity Director (Wave 18)', () => {
     ]);
 
     const emojiRx = /\p{Extended_Pictographic}/u;
+    const humanRefRx = /\b(?:sre|engineer|architect|human|kỹ sư|kiến trúc sư)\b/i;
     for (const phase of CHRONICLE_ACTIVITY_PHASES) {
       expect(phase.labelEn.trim().length).toBeGreaterThan(0);
       expect(phase.labelVi.trim().length).toBeGreaterThan(0);
@@ -32,6 +34,8 @@ describe('Chronicle Living World Activity Director (Wave 18)', () => {
       expect(emojiRx.test(phase.labelVi)).toBe(false);
       expect(emojiRx.test(phase.statusEn)).toBe(false);
       expect(emojiRx.test(phase.statusVi)).toBe(false);
+      expect(humanRefRx.test(phase.statusEn)).toBe(false);
+      expect(humanRefRx.test(phase.statusVi)).toBe(false);
     }
   });
 
@@ -93,6 +97,7 @@ describe('Chronicle Living World Activity Director (Wave 18)', () => {
     expect(replaySnap.autoCycle).toBe(false);
     expect(replaySnap.pose.replayWaveActive).toBe(1.0);
     expect(replaySnap.pose.packetSpeed).toBeGreaterThan(2.0);
+    expect(replaySnap.pose.stylusSweepSpeed).toBeLessThan(0);
 
     // Advancing while autoCycle is false never transitions away from chosen phase
     for (let i = 0; i < 200; i++) {
@@ -113,14 +118,16 @@ describe('Chronicle Living World Activity Director (Wave 18)', () => {
     expect(resetSnap.phaseElapsedSec).toBe(0);
   });
 
-  it('converges director poses cleanly for Worker Crash, Event Replay, and Zero-Loss OK', () => {
+  it('converges horological automata poses cleanly for Worker Crash, Event Replay, and Zero-Loss OK', () => {
     const director = new ChronicleActivityDirector('log_append', false);
 
     director.setPhase('worker_crash');
     for (let i = 0; i < 40; i++) director.advance(0.05);
     const crashPose = director.getPose();
     expect(crashPose.podFaulted).toBeGreaterThan(0.95);
-    expect(crashPose.engineerAlertness).toBeGreaterThan(0.95);
+    expect(crashPose.stylusRewindArc).toBeGreaterThan(0.95);
+    expect(crashPose.chronometerGearRpm).toBeLessThan(-1.2);
+    expect(crashPose.craneEngageDepth).toBeGreaterThan(0.95);
     expect(crashPose.podTilt).toBeGreaterThan(0.25);
 
     director.setPhase('event_replay');
@@ -129,22 +136,49 @@ describe('Chronicle Living World Activity Director (Wave 18)', () => {
     expect(replayPose.replayWaveActive).toBeGreaterThan(0.95);
     expect(replayPose.podFaulted).toBeLessThan(0.05);
     expect(replayPose.podRestored).toBeGreaterThan(0.8);
+    expect(replayPose.stylusSweepSpeed).toBeLessThan(-1.5);
+    expect(replayPose.pneumaticRailDir).toBeGreaterThan(1.2);
 
     director.setPhase('zero_loss_ok');
     for (let i = 0; i < 40; i++) director.advance(0.05);
     const okPose = director.getPose();
     expect(okPose.verificationCrownScale).toBeGreaterThan(0.95);
-    expect(okPose.engineerCelebrate).toBeGreaterThan(0.95);
+    expect(okPose.chronometerGearRpm).toBeGreaterThan(0.7);
+    expect(okPose.stylusRewindArc).toBeLessThan(0.05);
     expect(okPose.vaultSealIntensity).toBeGreaterThan(1.3);
 
     expect(getChroniclePhaseSpec('zero_loss_ok').accentHex).toBe('#10b981');
   });
 
-  it('enforces Wave 18 Three.js invariants in livingChronicleActors.ts (zero PointLights, back-tilted hair, full disposal)', () => {
+  it('frames Stop 01 on Brass WAL-Recorder Arm & Replay Console with zero human references in guided tour', () => {
+    const stop01 = CHRONICLE_TOUR_STOPS[0];
+    expect(stop01.id).toBe('wal_recorder_console');
+    expect(stop01.labelEn).toContain('Brass WAL-Recorder Arm');
+    expect(stop01.labelEn).toContain('Replay Console');
+    expect(stop01.labelVi).toContain('WAL');
+
+    const humanRefRx = /\b(?:sre|engineer|architect|human|kỹ sư|kiến trúc sư)\b/i;
+    for (const stop of CHRONICLE_TOUR_STOPS) {
+      expect(humanRefRx.test(stop.labelEn)).toBe(false);
+      expect(humanRefRx.test(stop.labelVi)).toBe(false);
+      expect(humanRefRx.test(stop.shortEn)).toBe(false);
+      expect(humanRefRx.test(stop.shortVi)).toBe(false);
+      expect(humanRefRx.test(stop.captionEn)).toBe(false);
+      expect(humanRefRx.test(stop.captionVi)).toBe(false);
+    }
+  });
+
+  it('enforces Wave 21C Three.js invariants in livingChronicleActors.ts (zero human geometry, zero PointLights, horological automata & full disposal)', () => {
     const actorsSrc = readFileSync(join(SRC_DIR, 'graphics/livingChronicleActors.ts'), 'utf8');
     expect(actorsSrc).not.toContain('new THREE.PointLight');
-    expect(actorsSrc).toContain('hairCap.rotation.x = -0.44');
-    expect(actorsSrc).toContain('Math.PI * 0.48');
+    expect(actorsSrc).not.toContain('principal-reliability-engineer');
+    expect(actorsSrc).not.toContain('hairCap');
+    expect(actorsSrc).not.toContain('headGroup');
+    expect(actorsSrc).not.toContain('eyeLeftGroup');
+    expect(actorsSrc).not.toContain('AuditTablet');
+    expect(actorsSrc).toContain('horological-brass-wal-recorder');
+    expect(actorsSrc).toContain('pneumatic-capsule-rail-and-failover-crane');
+    expect(actorsSrc).toContain('self-healing-failover-relay-crane');
     expect(actorsSrc).toContain('DisposableRegistry');
     expect(actorsSrc).toContain('this.registry.disposeAll()');
   });

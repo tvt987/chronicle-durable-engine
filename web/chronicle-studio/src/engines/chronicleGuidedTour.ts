@@ -1,7 +1,7 @@
 import type { ChronicleActivityPhaseId } from './chronicleActivityDirector';
 
 export type ChronicleTourStopId =
-  | 'architect_console'
+  | 'wal_recorder_console'
   | 'wal_spine_vault'
   | 'replay_core'
   | 'vault_overview';
@@ -42,69 +42,75 @@ export interface ChronicleGuidedTourSnapshot {
 
 export const CHRONICLE_TOUR_STOPS: readonly ChronicleTourStopSpec[] = [
   {
-    id: 'architect_console',
+    id: 'wal_recorder_console',
     index: 0,
     code: '01',
-    labelEn: '01 Architect & Replay Console',
-    labelVi: '01 Kiến Trúc Sư & Bảng Replay',
-    shortEn: '01 Console',
-    shortVi: '01 Bảng SRE',
-    captionEn: 'Principal SRE monitors append-only event packets & live snapshot console.',
-    captionVi: 'Kỹ sư SRE giám sát gói sự kiện bất biến và bảng điều khiển snapshot trực tiếp.',
+    labelEn: '01 Brass WAL-Recorder Arm & Replay Console',
+    labelVi: '01 Tay Khắc WAL Đồng Thau & Bảng Replay',
+    shortEn: '01 WAL Arm',
+    shortVi: '01 Tay WAL',
+    captionEn:
+      'Swiss horological brass WAL-recorder stylus & SHA-256 chronometer gears engrave live checkpoints beside the Replay Console.',
+    captionVi:
+      'Tay khắc đồng thau WAL Thụy Sĩ & bánh răng chronometer SHA-256 khắc điểm lưu cạnh Bảng Replay.',
     linkedPhase: 'log_append',
     transitionSec: 1.55,
     dwellSec: 3.8,
     pose: {
-      yaw: 0.22,
-      pitch: 0.3,
-      dist: 8.0,
-      targetX: -2.78,
-      targetY: 0.92,
-      targetZ: 3.18,
+      yaw: 0.28,
+      pitch: 0.27,
+      dist: 7.45,
+      targetX: -3.32,
+      targetY: 1.24,
+      targetZ: 3.05,
     },
   },
   {
     id: 'wal_spine_vault',
     index: 1,
     code: '02',
-    labelEn: '02 WAL Spine & Checkpoint Vault',
-    labelVi: '02 Trục WAL & Hầm Snapshot',
-    shortEn: '02 WAL Vault',
-    shortVi: '02 Hầm WAL',
-    captionEn: 'SHA-256 hash-chained sub-floor tape, crash worker pod & PG17 Outbox platters.',
-    captionVi: 'Băng sự kiện băm SHA-256 dưới sàn kính, pod khôi phục và đĩa Outbox PG17.',
+    labelEn: '02 Pneumatic Capsule Rail & WAL Vault',
+    labelVi: '02 Ray Khí Nén & Hầm Snapshot WAL',
+    shortEn: '02 Rail & WAL',
+    shortVi: '02 Ray & WAL',
+    captionEn:
+      'Overhead pneumatic event-capsule rail, failover relay crane, crash worker pod & PG17 Outbox platters.',
+    captionVi:
+      'Ray khoang sự kiện khí nén trên cao, cần cẩu dự phòng, pod khôi phục và đĩa Outbox PG17.',
     linkedPhase: 'worker_crash',
     transitionSec: 1.85,
     dwellSec: 3.8,
     pose: {
-      yaw: 0.4,
-      pitch: 0.31,
-      dist: 9.9,
-      targetX: 1.65,
-      targetY: 0.96,
-      targetZ: 1.55,
+      yaw: 0.36,
+      pitch: 0.3,
+      dist: 10.2,
+      targetX: 1.15,
+      targetY: 1.22,
+      targetZ: 1.25,
     },
   },
   {
     id: 'replay_core',
     index: 2,
     code: '03',
-    labelEn: '03 Crash Recovery & Replay Core',
-    labelVi: '03 Lõi Khôi Phục & Tái Chạy',
+    labelEn: '03 Failover Relay Crane & Replay Core',
+    labelVi: '03 Cần Cẩu Dự Phòng & Lõi Tái Chạy',
     shortEn: '03 Replay Core',
     shortVi: '03 Lõi Replay',
-    captionEn: 'Deterministic cyan-gold replay wave sweeps Step 3 DebitLedger with 0 duplicates.',
-    captionVi: 'Sóng tái chạy lam-vàng quét qua Bước 3 DebitLedger đảm bảo 0 trùng lặp.',
+    captionEn:
+      'Failover relay crane & deterministic cyan-gold replay wave sweep Step 3 DebitLedger with 0 duplicates.',
+    captionVi:
+      'Cần cẩu dự phòng & sóng tái chạy lam-vàng quét qua Bước 3 DebitLedger đảm bảo 0 trùng lặp.',
     linkedPhase: 'event_replay',
     transitionSec: 1.85,
     dwellSec: 3.8,
     pose: {
-      yaw: -0.25,
-      pitch: 0.35,
+      yaw: -0.24,
+      pitch: 0.33,
       dist: 9.4,
-      targetX: -1.15,
-      targetY: 1.38,
-      targetZ: 0.35,
+      targetX: -1.19,
+      targetY: 1.52,
+      targetZ: 0.2,
     },
   },
   {
@@ -115,8 +121,10 @@ export const CHRONICLE_TOUR_STOPS: readonly ChronicleTourStopSpec[] = [
     labelVi: '04 Toàn Cảnh Hầm Chronicle',
     shortEn: '04 Vault Hall',
     shortVi: '04 Toàn Cảnh',
-    captionEn: 'Complete 6-stage Saga bridge, Epoch 409 Fence Portal & 64-slot Timer Wheel.',
-    captionVi: 'Toàn cảnh cầu Saga 6 bước, cổng rào Epoch 409 và bánh xe Timer 64 khe.',
+    captionEn:
+      'Complete 6-stage Saga bridge, brass WAL-recorder arm, pneumatic rail gantry, Epoch 409 Fence & 64-slot Timer Wheel.',
+    captionVi:
+      'Toàn cảnh cầu Saga 6 bước, tay khắc WAL đồng thau, giàn ray khí nén, rào Epoch 409 & bánh xe Timer 64 khe.',
     linkedPhase: 'zero_loss_ok',
     transitionSec: 1.9,
     dwellSec: 4.0,
