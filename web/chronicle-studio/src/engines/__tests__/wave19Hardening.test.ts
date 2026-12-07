@@ -17,6 +17,7 @@ import {
   shouldEnablePostProcessing,
   type RenderTierProfile,
 } from '../../graphics/studioStageRuntime';
+import { computeChronicleVaultCutaway } from '../../graphics/chronicleVaultScene';
 
 const STUDIO_ROOT = process.cwd();
 const SRC_DIR = resolve(STUDIO_ROOT, 'src');
@@ -403,5 +404,27 @@ describe('Wave 19G: Opt-In Procedural Web Audio Vault Foley', () => {
     expect(() => foley.playCue('saga_compensation')).not.toThrow();
     expect(() => foley.tick(0.05, 'log_append')).not.toThrow();
     expect(() => foley.dispose()).not.toThrow();
+  });
+});
+
+describe('Wave 22: 360-Degree Vault Rear-Wall Cutaway, Pan & Pinch CAD Controls', () => {
+  it('hides the 28m rear gallery wall when camera orbits behind z = -4.8 and keeps it visible from front/side/top', () => {
+    expect(computeChronicleVaultCutaway(14.0).showRearWall).toBe(true);
+    expect(computeChronicleVaultCutaway(0.0).showRearWall).toBe(true);
+    expect(computeChronicleVaultCutaway(-4.8).showRearWall).toBe(true);
+    expect(computeChronicleVaultCutaway(-5.2).showRearWall).toBe(false);
+    expect(computeChronicleVaultCutaway(-16.0).showRearWall).toBe(false);
+  });
+
+  it('wires Right/Middle/Shift pan, 2-finger pinch zoom, setPointerCapture, contextmenu guard & touch-none', () => {
+    const stageSrc = readFileSync(join(SRC_DIR, 'components/ChronicleVaultStage3D.tsx'), 'utf8');
+    const sceneSrc = readFileSync(join(SRC_DIR, 'graphics/chronicleVaultScene.ts'), 'utf8');
+    expect(stageSrc).toContain('touch-none');
+    expect(stageSrc).toContain('contextmenu');
+    expect(stageSrc).toContain('setPointerCapture');
+    expect(stageSrc).toContain('lastPinchDist');
+    expect(stageSrc).toContain('vaultScene.panBy(');
+    expect(sceneSrc).toContain('public panBy(');
+    expect(sceneSrc).toContain('computeChronicleVaultCutaway');
   });
 });

@@ -270,11 +270,17 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
     vaultSceneRef.current = vaultScene;
 
     const canvas = runtime.renderer.domElement;
+    canvas.style.touchAction = 'none';
+    canvas.style.cursor = 'grab';
     let dragging = false;
+    let dragMode: 'orbit' | 'pan' = 'orbit';
+    let activePointerId: number | null = null;
     let movedPx = 0;
     let lastX = 0;
     let lastY = 0;
     let lastTourClockMs = performance.now();
+    const activeTouchPointers = new Map<number, { x: number; y: number }>();
+    let lastPinchDist: number | null = null;
 
     const projectAndSyncPin = () => {
       const rect = container.getBoundingClientRect();
@@ -282,14 +288,53 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
       setActivePin(pins[0] ?? null);
     };
 
+    const onContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+
     const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activeTouchPointers.size === 2) {
+          const pts = Array.from(activeTouchPointers.values());
+          lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          dragging = false;
+          return;
+        }
+      }
+      if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
       dragging = true;
+      dragMode = e.button === 1 || e.button === 2 || (e.button === 0 && e.shiftKey) ? 'pan' : 'orbit';
+      activePointerId = e.pointerId;
       movedPx = 0;
       lastX = e.clientX;
       lastY = e.clientY;
+      canvas.style.cursor = 'grabbing';
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic pointer events
+      }
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' && activeTouchPointers.has(e.pointerId)) {
+        activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activeTouchPointers.size === 2) {
+          const pts = Array.from(activeTouchPointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          if (lastPinchDist !== null && lastPinchDist > 8 && dist > 8) {
+            if (tourRef.current.isActive()) {
+              tourRef.current.stop();
+              setTourActive(false);
+            }
+            const factor = Math.max(0.86, Math.min(1.16, lastPinchDist / dist));
+            vaultScene.zoomBy(factor);
+          }
+          lastPinchDist = dist;
+          return;
+        }
+      }
       const rect = canvas.getBoundingClientRect();
       if (dragging) {
         const dx = e.clientX - lastX;
@@ -301,7 +346,11 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
           tourRef.current.stop();
           setTourActive(false);
         }
-        vaultScene.orbitBy(dx, dy);
+        if (dragMode === 'pan') {
+          vaultScene.panBy(dx, dy);
+        } else {
+          vaultScene.orbitBy(dx, dy);
+        }
         return;
       }
       if (rect.width > 0 && rect.height > 0) {
@@ -314,9 +363,24 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      if (!dragging) return;
+      if (e.pointerType === 'touch') {
+        activeTouchPointers.delete(e.pointerId);
+        if (activeTouchPointers.size < 2) {
+          lastPinchDist = null;
+        }
+      }
+      const wasLeftClick = dragging && dragMode === 'orbit' && movedPx < 6 && e.type === 'pointerup';
+      if (activePointerId === e.pointerId) {
+        try {
+          canvas.releasePointerCapture(e.pointerId);
+        } catch {
+          // Ignore if already released
+        }
+        activePointerId = null;
+      }
       dragging = false;
-      if (movedPx < 6) {
+      canvas.style.cursor = 'grab';
+      if (wasLeftClick) {
         const rect = canvas.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
           const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -329,8 +393,9 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
     };
 
     const onPointerLeave = () => {
-      dragging = false;
-      vaultScene.setHoveredStage(null);
+      if (!dragging) {
+        vaultScene.setHoveredStage(null);
+      }
     };
 
     // Rule 12: NEVER preventDefault on bare wheel! Only zoom on Ctrl/Meta/Alt+Wheel!
@@ -345,9 +410,11 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
       }
     };
 
+    canvas.addEventListener('contextmenu', onContextMenu);
     canvas.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
     canvas.addEventListener('pointerleave', onPointerLeave);
     canvas.addEventListener('wheel', onWheel, { passive: false });
 
@@ -415,9 +482,11 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
     });
 
     return () => {
+      canvas.removeEventListener('contextmenu', onContextMenu);
       canvas.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       canvas.removeEventListener('pointerleave', onPointerLeave);
       canvas.removeEventListener('wheel', onWheel);
       tourRef.current.stop();
@@ -565,7 +634,7 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
           isDaylight ? 'border-[#c4b69f] bg-[#dfe6ee]' : 'border-[#c8a05a]/30 bg-[#191411]'
         }`}
       >
-      <div ref={hostRef} className="h-full w-full" />
+      <div ref={hostRef} className="h-full w-full touch-none select-none" />
 
       {/* Top HUD Ribbon — Zero CSS blur filter (Rule 11), crisp semi-opaque architectural fills */}
       <div className="pointer-events-none absolute left-2.5 right-2.5 top-2.5 flex flex-wrap items-center justify-between gap-1.5">

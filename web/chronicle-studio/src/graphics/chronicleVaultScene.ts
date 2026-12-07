@@ -35,6 +35,23 @@ import { dampValue, dampVector3, type StageScratchPool } from './studioStageRunt
 export type LightingPreset = 'atelier' | 'daylight' | 'obsidian';
 export type CameraPreset = 'hero' | 'vault' | 'crash' | 'top';
 
+export interface ChronicleVaultCutawayState {
+  showRearWall: boolean;
+}
+
+/**
+ * Pure Wave 22 directional 360° cutaway for the Chronicle Durable Saga Vault Hall:
+ * hides the 28m rear masonry gallery wall, pilasters & architrave signboard whenever
+ * the camera orbits behind z = -4.8 so rear 180° views stay 100% unobstructed.
+ */
+export function computeChronicleVaultCutaway(
+  camZ: number,
+  out: ChronicleVaultCutawayState = { showRearWall: true },
+): ChronicleVaultCutawayState {
+  out.showRearWall = camZ >= -4.8;
+  return out;
+}
+
 export interface ChronicleSceneInputState {
   stepStates: Record<string, StepVisualState>;
   workflowStatus: WorkflowStatus;
@@ -273,6 +290,8 @@ export class ChronicleVaultScene {
   private readonly hashBlockInstances: THREE.InstancedMesh;
   private readonly timerTeethInstances: THREE.InstancedMesh;
   private readonly livingActors: LivingChronicleActors;
+  private rearWallGroup: THREE.Group | null = null;
+  private readonly cutawayScratch: ChronicleVaultCutawayState = { showRearWall: true };
   private readonly bgColor = new THREE.Color('#1d1713');
   private readonly scratchColor = new THREE.Color();
 
@@ -584,21 +603,24 @@ export class ChronicleVaultScene {
     subFloor.receiveShadow = true;
     hallGroup.add(subFloor);
 
-    // Rear Architectural Gallery Wall + Dado Rail + Top Cornice
+    // Rear Architectural Gallery Wall + Dado Rail + Top Cornice + Pilasters + Signboard (360° cutaway wing!)
+    const rearWallGroup = new THREE.Group();
+    rearWallGroup.name = 'chronicle-rear-gallery-wall';
+
     const rearWallGeo = new THREE.BoxGeometry(28.0, 6.8, 0.55);
     normalizeWorldBoxUvs(rearWallGeo, 0.35);
     const rearWall = new THREE.Mesh(rearWallGeo, this.wallMat);
     rearWall.position.set(0, 3.3, -6.2);
     rearWall.receiveShadow = true;
-    hallGroup.add(rearWall);
+    rearWallGroup.add(rearWall);
 
     const dadoRail = new THREE.Mesh(new THREE.BoxGeometry(27.0, 0.14, 0.18), this.brassMat);
     dadoRail.position.set(0, 1.55, -5.86);
-    hallGroup.add(dadoRail);
+    rearWallGroup.add(dadoRail);
 
     const upperCornice = new THREE.Mesh(new THREE.BoxGeometry(28.2, 0.36, 0.92), this.bronzeMat);
     upperCornice.position.set(0, 6.55, -5.85);
-    hallGroup.add(upperCornice);
+    rearWallGroup.add(upperCornice);
 
     // 4 Flanking Pilasters ONLY outside the center bay (x = -11.4, -7.2, +7.2, +11.4)
     // Guarantees 100% UNOBSTRUCTED rear bay signboard across all 4 text corners (Rule 13!)
@@ -622,7 +644,7 @@ export class ChronicleVaultScene {
     });
     pilInst.castShadow = true;
     pilInst.receiveShadow = true;
-    hallGroup.add(pilInst, baseInst, capInst);
+    rearWallGroup.add(pilInst, baseInst, capInst);
 
     // Rear Bay Structural Signboard mounted cleanly forward & unobstructed in the open central architrave!
     const signTex = this.registry.track(createSignboardTexture());
@@ -638,11 +660,14 @@ export class ChronicleVaultScene {
     );
     const signBacking = new THREE.Mesh(new THREE.BoxGeometry(10.6, 1.56, 0.22), this.bronzeMat);
     signBacking.position.set(0, 4.78, -5.72);
-    hallGroup.add(signBacking);
+    rearWallGroup.add(signBacking);
 
     const signFace = new THREE.Mesh(new THREE.PlaneGeometry(10.2, 1.38), signMat);
     signFace.position.set(0, 4.78, -5.59);
-    hallGroup.add(signFace);
+    rearWallGroup.add(signFace);
+
+    this.rearWallGroup = rearWallGroup;
+    hallGroup.add(rearWallGroup);
 
     this.scene.add(hallGroup);
   }
@@ -1288,7 +1313,23 @@ export class ChronicleVaultScene {
 
   public orbitBy(deltaX: number, deltaY: number): void {
     this.targetYaw -= deltaX * 0.0065;
-    this.targetPitch = Math.max(0.14, Math.min(1.38, this.targetPitch + deltaY * 0.0055));
+    this.targetPitch = Math.max(0.1, Math.min(1.48, this.targetPitch + deltaY * 0.0055));
+  }
+
+  public panBy(deltaX: number, deltaY: number): void {
+    const panScale = 0.0022 * this.orbitDist;
+    const rightX = Math.cos(this.orbitYaw);
+    const rightZ = -Math.sin(this.orbitYaw);
+    const fwdX = -Math.sin(this.orbitYaw);
+    const fwdZ = -Math.cos(this.orbitYaw);
+    this.desiredCamTarget.x = Math.max(
+      -9.5,
+      Math.min(9.5, this.desiredCamTarget.x - (deltaX * rightX - deltaY * fwdX) * panScale),
+    );
+    this.desiredCamTarget.z = Math.max(
+      -4.5,
+      Math.min(4.5, this.desiredCamTarget.z - (deltaX * rightZ - deltaY * fwdZ) * panScale),
+    );
   }
 
   public zoomBy(deltaFactor: number): void {
@@ -1482,12 +1523,15 @@ export class ChronicleVaultScene {
     const sinP = Math.sin(this.orbitPitch);
     const sinY = Math.sin(this.orbitYaw);
     const cosY = Math.cos(this.orbitYaw);
-    this.camera.position.set(
-      this.camTarget.x + this.orbitDist * cosP * sinY,
-      this.camTarget.y + this.orbitDist * sinP,
-      this.camTarget.z + this.orbitDist * cosP * cosY,
-    );
+    const camX = this.camTarget.x + this.orbitDist * cosP * sinY;
+    const camY = Math.max(0.65, this.camTarget.y + this.orbitDist * sinP);
+    const camZ = this.camTarget.z + this.orbitDist * cosP * cosY;
+    this.camera.position.set(camX, camY, camZ);
     this.camera.lookAt(this.camTarget);
+    if (this.rearWallGroup) {
+      const cut = computeChronicleVaultCutaway(camZ, this.cutawayScratch);
+      this.rearWallGroup.visible = cut.showRearWall;
+    }
   }
 
   public updateFrame(
