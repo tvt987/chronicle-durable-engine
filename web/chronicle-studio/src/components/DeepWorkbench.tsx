@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { startTransition, useDeferredValue, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Database,
@@ -155,14 +155,26 @@ export const DeepWorkbench: React.FC<DeepWorkbenchProps> = (props) => {
   const [jitterSeed, setJitterSeed] = useState(424242);
   const [patchScenario, setPatchScenario] = useState<'exact' | 'unpatched' | 'patched_v1' | 'retired'>('unpatched');
 
+  const deferredJitterBaseMs = useDeferredValue(jitterBaseMs);
+  const deferredJitterCapMs = useDeferredValue(jitterCapMs);
+  const deferredJitterSeed = useDeferredValue(jitterSeed);
+  const deferredPatchScenario = useDeferredValue(patchScenario);
+  const deferredEvents = useDeferredValue(events);
+
   const jitterSchedule = useMemo(
-    () => computeDecorrelatedJitterSchedule(jitterBaseMs, Math.max(jitterBaseMs, jitterCapMs), 6, jitterSeed),
-    [jitterBaseMs, jitterCapMs, jitterSeed],
+    () =>
+      computeDecorrelatedJitterSchedule(
+        deferredJitterBaseMs,
+        Math.max(deferredJitterBaseMs, deferredJitterCapMs),
+        6,
+        deferredJitterSeed,
+      ),
+    [deferredJitterBaseMs, deferredJitterCapMs, deferredJitterSeed],
   );
 
   const determinismAudit = useMemo(() => {
     const baseSteps = ['ReserveFunds', 'FraudScore', 'DebitLedger', 'LockInventory', 'PublishOutbox', 'EmitReceipt'];
-    if (patchScenario === 'exact') {
+    if (deferredPatchScenario === 'exact') {
       return evaluateWorkflowDeterminism({
         recordedSteps: baseSteps,
         candidateSteps: baseSteps,
@@ -170,7 +182,7 @@ export const DeepWorkbench: React.FC<DeepWorkbenchProps> = (props) => {
         patchDeclarations: [],
       });
     }
-    if (patchScenario === 'unpatched') {
+    if (deferredPatchScenario === 'unpatched') {
       return evaluateWorkflowDeterminism({
         recordedSteps: baseSteps,
         candidateSteps: ['ReserveFunds', 'FraudScore', 'KycSanctionsCheck', 'DebitLedger', 'LockInventory', 'PublishOutbox', 'EmitReceipt'],
@@ -178,7 +190,7 @@ export const DeepWorkbench: React.FC<DeepWorkbenchProps> = (props) => {
         patchDeclarations: [],
       });
     }
-    if (patchScenario === 'patched_v1') {
+    if (deferredPatchScenario === 'patched_v1') {
       return evaluateWorkflowDeterminism({
         recordedSteps: ['ReserveFunds', 'FraudScore', 'KycSanctionsCheck', 'DebitLedger'],
         candidateSteps: ['ReserveFunds', 'FraudScore', 'KycSanctionsCheck', 'DebitLedger', 'LockInventory'],
@@ -192,7 +204,7 @@ export const DeepWorkbench: React.FC<DeepWorkbenchProps> = (props) => {
       recordedPatches: { 'kyc-v2': 0 },
       patchDeclarations: [{ changeId: 'kyc-v2', minSupported: 1, maxSupported: 2 }],
     });
-  }, [patchScenario]);
+  }, [deferredPatchScenario]);
 
   const idempotencyTrace = useMemo(
     () =>
@@ -230,9 +242,14 @@ export const DeepWorkbench: React.FC<DeepWorkbenchProps> = (props) => {
   );
 
   const replayProjection = useMemo(() => {
-    const completed = events.filter((e) => e.eventType === 'ActivityCompleted').map((e) => e.stepName);
-    const compensated = events.filter((e) => e.eventType === 'CompensationCompleted').map((e) => e.stepName);
-    const headHash = events.length > 0 ? events[events.length - 1].sha256Hash : '0'.repeat(64);
+    const completed = deferredEvents
+      .filter((e) => e.eventType === 'ActivityCompleted')
+      .map((e) => e.stepName);
+    const compensated = deferredEvents
+      .filter((e) => e.eventType === 'CompensationCompleted')
+      .map((e) => e.stepName);
+    const headHash =
+      deferredEvents.length > 0 ? deferredEvents[deferredEvents.length - 1].sha256Hash : '0'.repeat(64);
     const acc = accounts[0];
     return computeReplayStateProjection({
       workflowId,
@@ -244,7 +261,7 @@ export const DeepWorkbench: React.FC<DeepWorkbenchProps> = (props) => {
       sideEffectCount,
       headEventHash: headHash,
     });
-  }, [events, accounts, workflowId, workflowStatus, sideEffectCount]);
+  }, [deferredEvents, accounts, workflowId, workflowStatus, sideEffectCount]);
 
   const isDaylight = lightingPreset === 'daylight';
   const surfaceClass = isDaylight
@@ -582,7 +599,7 @@ export const DeepWorkbench: React.FC<DeepWorkbenchProps> = (props) => {
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setPatchScenario(id)}
+                  onClick={() => startTransition(() => setPatchScenario(id))}
                   className={`border px-2 py-1.5 font-semibold ${
                     patchScenario === id
                       ? 'border-[#c89e52] bg-[#c89e52] text-[#14100d]'

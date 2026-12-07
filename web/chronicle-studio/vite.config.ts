@@ -13,22 +13,49 @@ export default defineConfig({
   },
   build: {
     target: "esnext",
+    modulePreload: {
+      resolveDependencies(_filename, deps) {
+        return deps.filter(
+          (dep) =>
+            !dep.includes("ProjectDocsDrawer") &&
+            !dep.includes("workbench-deep") &&
+            !dep.includes("postprocessing") &&
+            !dep.includes("three-postprocessing") &&
+            !dep.includes("vendor-pglite"),
+        );
+      },
+    },
     rollupOptions: {
       output: {
         manualChunks(id) {
           const n = id.split("\\").join("/");
           if (n.includes("node_modules/@electric-sql/pglite/")) return "vendor-pglite";
           if (
+            n.includes("vite/preload-helper") ||
+            n.includes("\0vite/preload-helper") ||
+            n.includes("commonjsHelpers") ||
             n.includes("node_modules/react/") ||
             n.includes("node_modules/react-dom/") ||
-            n.includes("node_modules/scheduler/")
+            n.includes("node_modules/scheduler/") ||
+            n.includes("node_modules/lucide-react/") ||
+            n.includes("src/engines/chronicleEngine") ||
+            n.includes("src/engines/timersFencingEngine")
           ) {
             return "vendor-react";
           }
           if (
+            n.includes("three/examples/jsm/postprocessing/") ||
+            n.includes("postprocessing")
+          ) {
+            return "three-postprocessing";
+          }
+          if (
             n.includes("node_modules/three/") ||
             n.includes("src/graphics/") ||
-            n.includes("src/components/ChronicleVaultStage3D")
+            n.includes("src/components/ChronicleVaultStage3D") ||
+            n.includes("src/engines/chronicleActivityDirector") ||
+            n.includes("src/engines/chronicleAudioFoley") ||
+            n.includes("src/engines/chronicleGuidedTour")
           ) {
             return "graphics-aaa";
           }

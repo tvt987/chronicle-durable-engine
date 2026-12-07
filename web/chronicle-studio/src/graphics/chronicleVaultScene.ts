@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SAGA_STEPS, type StepVisualState, type WorkflowStatus } from '../engines/chronicleEngine';
 import type { ChronicleActivityPhaseId } from '../engines/chronicleActivityDirector';
+import type { ChronicleCameraPose } from '../engines/chronicleGuidedTour';
 import {
   AtelierSoftboxPMREM,
   ClinicalDaylightPMREM,
@@ -264,6 +265,7 @@ export class ChronicleVaultScene {
   private readonly outboxCoreGroup: THREE.Group;
   private readonly outboxCoreMat: THREE.MeshStandardMaterial;
   private readonly workerShuttle: THREE.Group;
+  private readonly workerBeaconOrb: THREE.Mesh;
   private readonly workerOrbMat: THREE.MeshStandardMaterial;
   private readonly timerNeedleGroup: THREE.Group;
   private readonly zombieProbeMesh: THREE.Mesh;
@@ -271,6 +273,8 @@ export class ChronicleVaultScene {
   private readonly hashBlockInstances: THREE.InstancedMesh;
   private readonly timerTeethInstances: THREE.InstancedMesh;
   private readonly livingActors: LivingChronicleActors;
+  private readonly bgColor = new THREE.Color('#1d1713');
+  private readonly scratchColor = new THREE.Color();
 
   private calloutAnchors: CalloutAnchor[] = [];
   private hoveredStageIndex: number | null = null;
@@ -289,11 +293,15 @@ export class ChronicleVaultScene {
   private lastCameraPreset: CameraPreset = 'hero';
   private shockPulseClock = 0;
 
-  public constructor(renderer: THREE.WebGLRenderer, initialState: ChronicleSceneInputState) {
+  public constructor(
+    renderer: THREE.WebGLRenderer,
+    initialState: ChronicleSceneInputState,
+    shadowMapSize?: number,
+  ) {
     this.currentState = initialState;
 
     this.camera = new THREE.PerspectiveCamera(38, 16 / 10, 0.2, 130);
-    this.scene.background = new THREE.Color('#1d1713');
+    this.scene.background = this.bgColor;
     this.fog = new THREE.FogExp2('#1d1713', 0.014);
     this.scene.fog = this.fog;
 
@@ -306,13 +314,15 @@ export class ChronicleVaultScene {
     this.fillLight = new THREE.HemisphereLight('#f6dec2', '#35271d', 1.0);
     this.scene.add(this.fillLight);
 
+    // Wave 19G: Hard shadow map cap <= 1024 on discrete GPU, 512 on SwiftShader/integrated
+    const clampedShadowSize = Math.min(
+      1024,
+      shadowMapSize ?? (renderer.shadowMap.autoUpdate ? 1024 : 512),
+    );
     this.keyLight = new THREE.DirectionalLight('#fff0d6', 2.75);
     this.keyLight.position.set(11, 17, 12);
     this.keyLight.castShadow = true;
-    this.keyLight.shadow.mapSize.set(
-      renderer.shadowMap.autoUpdate ? 2048 : 512,
-      renderer.shadowMap.autoUpdate ? 2048 : 512,
-    );
+    this.keyLight.shadow.mapSize.set(clampedShadowSize, clampedShadowSize);
     this.keyLight.shadow.camera.near = 2;
     this.keyLight.shadow.camera.far = 48;
     const d = 15;
@@ -491,6 +501,7 @@ export class ChronicleVaultScene {
 
     const shuttle = this.buildWorkerShuttle();
     this.workerShuttle = shuttle.group;
+    this.workerBeaconOrb = shuttle.beaconOrb;
     this.workerOrbMat = shuttle.orbMat;
 
     // Wave 18 Living World Ensemble: Principal SRE Architect, Event-Replay Console,
@@ -1123,6 +1134,7 @@ export class ChronicleVaultScene {
 
   private buildWorkerShuttle(): {
     group: THREE.Group;
+    beaconOrb: THREE.Mesh;
     orbMat: THREE.MeshStandardMaterial;
   } {
     // Rule 4 Grounding: Clamped directly onto the y = 1.28, z = 0.64 Monotonic Epoch Fencing Bus Rail!
@@ -1167,7 +1179,7 @@ export class ChronicleVaultScene {
     group.add(gimbal);
 
     this.scene.add(group);
-    return { group, orbMat };
+    return { group, beaconOrb: orb, orbMat };
   }
 
   public applyLightingPreset(
@@ -1180,7 +1192,7 @@ export class ChronicleVaultScene {
 
     if (preset === 'daylight') {
       this.pmremDaylight.applyToScene(this.scene, 1.0);
-      this.scene.background = new THREE.Color('#dfe6ee');
+      this.bgColor.set('#dfe6ee');
       this.fog.color.set('#dfe6ee');
       this.fog.density = 0.009;
       this.keyLight.color.set('#ffffff');
@@ -1198,7 +1210,7 @@ export class ChronicleVaultScene {
       renderer.toneMappingExposure = 1.04;
     } else if (preset === 'obsidian') {
       this.pmremObsidian.applyToScene(this.scene, 0.96);
-      this.scene.background = new THREE.Color('#0c1018');
+      this.bgColor.set('#0c1018');
       this.fog.color.set('#0c1018');
       this.fog.density = 0.018;
       this.keyLight.color.set('#d9ecff');
@@ -1216,7 +1228,7 @@ export class ChronicleVaultScene {
       renderer.toneMappingExposure = 1.08;
     } else {
       this.pmremAtelier.applyToScene(this.scene, 1.06);
-      this.scene.background = new THREE.Color('#1d1713');
+      this.bgColor.set('#1d1713');
       this.fog.color.set('#1d1713');
       this.fog.density = 0.014;
       this.keyLight.color.set('#fff0d6');
@@ -1284,6 +1296,29 @@ export class ChronicleVaultScene {
 
   public resetCamera(): void {
     this.setCameraPreset('hero', false);
+  }
+
+  public getCurrentCameraPose(): ChronicleCameraPose {
+    return {
+      yaw: this.orbitYaw,
+      pitch: this.orbitPitch,
+      dist: this.orbitDist,
+      targetX: this.camTarget.x,
+      targetY: this.camTarget.y,
+      targetZ: this.camTarget.z,
+    };
+  }
+
+  public applyCameraPoseDirect(pose: Readonly<ChronicleCameraPose>): void {
+    this.orbitYaw = pose.yaw;
+    this.orbitPitch = pose.pitch;
+    this.orbitDist = pose.dist;
+    this.targetYaw = pose.yaw;
+    this.targetPitch = pose.pitch;
+    this.targetDist = pose.dist;
+    this.camTarget.set(pose.targetX, pose.targetY, pose.targetZ);
+    this.desiredCamTarget.set(pose.targetX, pose.targetY, pose.targetZ);
+    this.applyCameraTransform();
   }
 
   public raycastStage(
@@ -1390,7 +1425,7 @@ export class ChronicleVaultScene {
     );
     this.outboxCoreMat.emissiveIntensity = state.outboxPending > 0 ? 1.2 : 0.85;
 
-    const c = new THREE.Color();
+    const c = this.scratchColor;
     for (let i = 0; i < this.hashBlockInstances.count; i++) {
       if (!state.hashChainValid && i >= 12) {
         c.setHex(0xef4444);
@@ -1442,12 +1477,19 @@ export class ChronicleVaultScene {
     this.camera.lookAt(this.camTarget);
   }
 
-  public updateFrame(dt: number, elapsedSec: number, _scratch: StageScratchPool): void {
-    this.orbitYaw = dampValue(this.orbitYaw, this.targetYaw, 8.0, dt);
-    this.orbitPitch = dampValue(this.orbitPitch, this.targetPitch, 8.0, dt);
-    this.orbitDist = dampValue(this.orbitDist, this.targetDist, 8.0, dt);
-    dampVector3(this.camTarget, this.desiredCamTarget, 8.0, dt);
-    this.applyCameraTransform();
+  public updateFrame(
+    dt: number,
+    elapsedSec: number,
+    _scratch: StageScratchPool,
+    externalCameraActive = false,
+  ): void {
+    if (!externalCameraActive) {
+      this.orbitYaw = dampValue(this.orbitYaw, this.targetYaw, 8.0, dt);
+      this.orbitPitch = dampValue(this.orbitPitch, this.targetPitch, 8.0, dt);
+      this.orbitDist = dampValue(this.orbitDist, this.targetDist, 8.0, dt);
+      dampVector3(this.camTarget, this.desiredCamTarget, 8.0, dt);
+      this.applyCameraTransform();
+    }
 
     this.sectionController.update(dt, 10.0);
 
@@ -1480,10 +1522,7 @@ export class ChronicleVaultScene {
     this.workerShuttle.position.x = dampValue(this.workerShuttle.position.x, targetShuttleX, 6.0, dt);
     this.workerShuttle.position.y = 1.28;
     this.workerShuttle.position.z = 0.64;
-    const beaconOrb = this.workerShuttle.getObjectByName('shuttle-beacon-orb');
-    if (beaconOrb) {
-      beaconOrb.rotation.y = elapsedSec * 1.4;
-    }
+    this.workerBeaconOrb.rotation.y = elapsedSec * 1.4;
 
     const ws = this.currentState.workflowStatus;
     this.workerOrbMat.emissive.setHex(

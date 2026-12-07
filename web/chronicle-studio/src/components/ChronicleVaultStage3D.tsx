@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { SAGA_STEPS, type StepVisualState, type WorkflowStatus } from '../engines/chronicleEngine';
 import {
@@ -7,13 +7,18 @@ import {
   getChroniclePhaseSpec,
   type ChronicleActivityPhaseId,
 } from '../engines/chronicleActivityDirector';
+import { ChronicleAudioFoley } from '../engines/chronicleAudioFoley';
+import { CHRONICLE_TOUR_STOPS, ChronicleGuidedTour } from '../engines/chronicleGuidedTour';
 import {
   ChronicleVaultScene,
   type CameraPreset,
   type ChronicleSceneInputState,
   type LightingPreset,
 } from '../graphics/chronicleVaultScene';
-import { StudioStageRuntime } from '../graphics/studioStageRuntime';
+import {
+  StudioStageRuntime,
+  getRecommendedShadowMapSize,
+} from '../graphics/studioStageRuntime';
 import type { ProjectedCalloutPin } from '../graphics/spatialToolsOverlay';
 import type { Lang } from '../i18n/translations';
 
@@ -100,11 +105,18 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
   const calloutCardRef = useRef<HTMLDivElement | null>(null);
   const prevLightingRef = useRef<LightingPreset>(lightingPreset);
   const prevCutawayRef = useRef<boolean>(cutawayActive);
+  const prevWorkflowStatusRef = useRef<WorkflowStatus>(workflowStatus);
+  const prevFencingRejectedRef = useRef<boolean>(lastFencingRejected);
   const directorRef = useRef<ChronicleActivityDirector>(
     new ChronicleActivityDirector('log_append', true),
   );
+  const tourRef = useRef<ChronicleGuidedTour>(new ChronicleGuidedTour());
+  const audioFoleyRef = useRef<ChronicleAudioFoley | null>(null);
   const [activityPhase, setActivityPhase] = useState<ChronicleActivityPhaseId>('log_append');
   const [autoCycle, setAutoCycle] = useState<boolean>(true);
+  const [tourActive, setTourActive] = useState<boolean>(false);
+  const [tourStopIndex, setTourStopIndex] = useState<number>(0);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(false);
   const [webglFailed, setWebglFailed] = useState(false);
   const [activePin, setActivePin] = useState<ProjectedCalloutPin | null>(null);
   const onSelectStageRef = useRef(onSelectStage);
@@ -149,11 +161,66 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
     lang,
   };
 
+  const cancelGuidedTour = useCallback(() => {
+    if (!tourRef.current.isActive()) return;
+    tourRef.current.stop();
+    setTourActive(false);
+  }, []);
+
+  const syncTourLinkedPhase = useCallback((stopIndex: number) => {
+    const spec = CHRONICLE_TOUR_STOPS[stopIndex];
+    if (!spec) return;
+    directorRef.current.setPhase(spec.linkedPhase, { pauseAutoCycle: true, snapPose: false });
+    vaultSceneRef.current?.setActivityPhase(spec.linkedPhase, false);
+    audioFoleyRef.current?.playCue('tour_waypoint', 0.9);
+    audioFoleyRef.current?.onPhaseTransition(spec.linkedPhase);
+    startTransition(() => {
+      setActivityPhase(spec.linkedPhase);
+      setAutoCycle(false);
+    });
+  }, []);
+
+  const handleToggleGuidedTour = useCallback(() => {
+    const vs = vaultSceneRef.current;
+    if (tourRef.current.isActive()) {
+      tourRef.current.stop();
+      setTourActive(false);
+      return;
+    }
+    if (!vs) return;
+    const snap = tourRef.current.start(vs.getCurrentCameraPose(), 0);
+    setTourActive(snap.active);
+    setTourStopIndex(snap.stopIndex);
+    syncTourLinkedPhase(snap.stopIndex);
+  }, [syncTourLinkedPhase]);
+
+  const handleJumpToTourStop = useCallback(
+    (stopIndex: number) => {
+      const vs = vaultSceneRef.current;
+      if (!vs) return;
+      const snap = tourRef.current.jumpToStop(stopIndex, vs.getCurrentCameraPose());
+      setTourActive(snap.active);
+      setTourStopIndex(snap.stopIndex);
+      syncTourLinkedPhase(snap.stopIndex);
+    },
+    [syncTourLinkedPhase],
+  );
+
+  const handleToggleSound = useCallback(() => {
+    const foley = audioFoleyRef.current;
+    if (!foley) return;
+    const next = foley.toggle();
+    setSoundEnabled(next);
+  }, []);
+
   const handleSelectActivityPhase = (phaseId: ChronicleActivityPhaseId) => {
     directorRef.current.setPhase(phaseId, { pauseAutoCycle: true, snapPose: true });
-    setActivityPhase(phaseId);
-    setAutoCycle(false);
     vaultSceneRef.current?.setActivityPhase(phaseId, true);
+    audioFoleyRef.current?.onPhaseTransition(phaseId);
+    startTransition(() => {
+      setActivityPhase(phaseId);
+      setAutoCycle(false);
+    });
   };
 
   const handleToggleAutoCycle = () => {
@@ -164,6 +231,9 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
   useEffect(() => {
     const container = hostRef.current;
     if (!container) return;
+
+    const audioFoley = new ChronicleAudioFoley();
+    audioFoleyRef.current = audioFoley;
 
     let runtime: StudioStageRuntime;
     let vaultScene: ChronicleVaultScene;
@@ -183,9 +253,15 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
           fpsTextRef.current.textContent = `${fps} FPS · ${cpuMs.toFixed(1)}ms | ${suffix}`;
         },
       });
-      vaultScene = new ChronicleVaultScene(runtime.renderer, sceneInputRef.current);
+      vaultScene = new ChronicleVaultScene(
+        runtime.renderer,
+        sceneInputRef.current,
+        getRecommendedShadowMapSize(runtime.tierProfile),
+      );
       runtime.attachScene(vaultScene.scene, vaultScene.camera, vaultScene.heroAnchor, vaultScene.heroRadius);
     } catch {
+      audioFoley.dispose();
+      audioFoleyRef.current = null;
       setWebglFailed(true);
       return;
     }
@@ -198,6 +274,7 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
     let movedPx = 0;
     let lastX = 0;
     let lastY = 0;
+    let lastTourClockMs = performance.now();
 
     const projectAndSyncPin = () => {
       const rect = container.getBoundingClientRect();
@@ -220,6 +297,10 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
         movedPx += Math.hypot(dx, dy);
         lastX = e.clientX;
         lastY = e.clientY;
+        if (movedPx >= 3 && tourRef.current.isActive()) {
+          tourRef.current.stop();
+          setTourActive(false);
+        }
         vaultScene.orbitBy(dx, dy);
         return;
       }
@@ -256,6 +337,10 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) {
         e.preventDefault();
+        if (tourRef.current.isActive()) {
+          tourRef.current.stop();
+          setTourActive(false);
+        }
         vaultScene.zoomBy(e.deltaY > 0 ? 1.09 : 0.91);
       }
     };
@@ -267,12 +352,54 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
     canvas.addEventListener('wheel', onWheel, { passive: false });
 
     runtime.start((dt, elapsedSec, scratch) => {
+      const nowMs = performance.now();
+      const rawWallDt = Math.max(0, (nowMs - lastTourClockMs) * 0.001);
+      lastTourClockMs = nowMs;
+
+      let tourDrivingCamera = false;
+      if (dt > 0 && tourRef.current.isActive()) {
+        const maxTourStep = runtime.renderTier === 'balanced-swiftshader' ? 0.24 : 0.05;
+        const tourDt =
+          runtime.renderTier === 'balanced-swiftshader' ? Math.min(0.24, rawWallDt) : dt;
+        const step = tourRef.current.advance(tourDt, maxTourStep);
+        if (step.active) {
+          tourDrivingCamera = true;
+          vaultScene.applyCameraPoseDirect(step.pose);
+          if (step.stopChanged) {
+            const nextIdx = tourRef.current.getStopIndex();
+            const nextStop = CHRONICLE_TOUR_STOPS[nextIdx];
+            setTourStopIndex(nextIdx);
+            if (nextStop) {
+              directorRef.current.setPhase(nextStop.linkedPhase, {
+                pauseAutoCycle: true,
+                snapPose: false,
+              });
+              vaultScene.setActivityPhase(nextStop.linkedPhase, false);
+              audioFoley.playCue('tour_waypoint', 0.9);
+              audioFoley.onPhaseTransition(nextStop.linkedPhase);
+              startTransition(() => {
+                setActivityPhase(nextStop.linkedPhase);
+                setAutoCycle(false);
+              });
+            }
+          }
+        }
+      }
+
       if (dt > 0 && directorRef.current.advance(dt)) {
         const nextPhase = directorRef.current.getPhaseId();
         vaultScene.setActivityPhase(nextPhase, false);
-        setActivityPhase(nextPhase);
+        audioFoley.onPhaseTransition(nextPhase);
+        startTransition(() => {
+          setActivityPhase(nextPhase);
+        });
       }
-      vaultScene.updateFrame(dt, elapsedSec, scratch);
+
+      if (dt > 0) {
+        audioFoley.tick(dt, directorRef.current.getPhaseId());
+      }
+
+      vaultScene.updateFrame(dt, elapsedSec, scratch, tourDrivingCamera);
       // Direct DOM transform update for active pin without React setState in rAF (Rule 9!)
       if (calloutCardRef.current) {
         const rect = container.getBoundingClientRect();
@@ -293,6 +420,9 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
       window.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointerleave', onPointerLeave);
       canvas.removeEventListener('wheel', onWheel);
+      tourRef.current.stop();
+      audioFoley.dispose();
+      audioFoleyRef.current = null;
       vaultScene.dispose();
       runtime.dispose();
       runtimeRef.current = null;
@@ -307,8 +437,25 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
     if (!rt || !vs) return;
     const shadowRelevantChanged =
       prevLightingRef.current !== lightingPreset || prevCutawayRef.current !== cutawayActive;
+    const prevWorkflowStatus = prevWorkflowStatusRef.current;
+    const prevFencingRejected = prevFencingRejectedRef.current;
     prevLightingRef.current = lightingPreset;
     prevCutawayRef.current = cutawayActive;
+    prevWorkflowStatusRef.current = workflowStatus;
+    prevFencingRejectedRef.current = lastFencingRejected;
+
+    if (prevWorkflowStatus !== workflowStatus) {
+      if (workflowStatus === 'COMPENSATED') {
+        audioFoleyRef.current?.playCue('saga_compensation', 1.0);
+      } else if (workflowStatus === 'CRASHED') {
+        audioFoleyRef.current?.playCue('worker_crash', 1.0);
+      } else if (workflowStatus === 'COMPLETED') {
+        audioFoleyRef.current?.playCue('checkpoint_commit', 0.9);
+      }
+    }
+    if (!prevFencingRejected && lastFencingRejected) {
+      audioFoleyRef.current?.playCue('worker_crash', 0.85);
+    }
 
     vs.syncStateToScene(sceneInputRef.current, rt.renderer);
     if (shadowRelevantChanged) {
@@ -339,6 +486,7 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
 
   useEffect(() => {
     runtimeRef.current?.setPaused(paused);
+    audioFoleyRef.current?.setStagePaused(paused);
     if (fpsTextRef.current && paused) {
       fpsTextRef.current.textContent = '0 FPS · PAUSED';
     }
@@ -346,9 +494,10 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
 
   useEffect(() => {
     if (cameraResetTick > 0) {
+      cancelGuidedTour();
       vaultSceneRef.current?.resetCamera();
     }
-  }, [cameraResetTick]);
+  }, [cameraResetTick, cancelGuidedTour]);
 
   const isDaylight = lightingPreset === 'daylight';
   const hudCardClass = isDaylight
@@ -437,9 +586,12 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
                 key={opt.id}
                 type="button"
                 data-testid={`cam-${opt.id}`}
-                onClick={() => onCameraPresetChange(opt.id)}
+                onClick={() => {
+                  cancelGuidedTour();
+                  onCameraPresetChange(opt.id);
+                }}
                 className={`px-1.5 py-1 ${
-                  cameraPreset === opt.id
+                  cameraPreset === opt.id && !tourActive
                     ? 'bg-[#10b981] font-bold text-[#071912]'
                     : `${hudMutedClass} hover:text-[#10b981]`
                 }`}
@@ -450,12 +602,98 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
           </div>
         </div>
 
-        {/* Right HUD Controls: Cutaway + Zoom (+/-) + Single Unified FPS Pill (Rule 14!) */}
-        <div className="pointer-events-auto flex items-center gap-1 font-mono text-[10px]">
+        {/* Right HUD Controls: Guided Tour + Vault Sound Foley + Cutaway + Zoom (+/-) + FPS Pill */}
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1 font-mono text-[10px]">
+          <button
+            type="button"
+            data-testid="guided-tour-btn"
+            aria-pressed={tourActive}
+            onClick={handleToggleGuidedTour}
+            title={
+              lang === 'VI'
+                ? 'Khởi chạy hoặc dừng tham quan camera 4 điểm dừng mượt mà'
+                : 'Start or stop 4-stop guided cinematic camera tour'
+            }
+            className={`inline-flex items-center gap-1 whitespace-nowrap border px-1.5 py-1 font-semibold uppercase ${
+              tourActive
+                ? 'border-cyan-300 bg-cyan-400 text-[#051b24]'
+                : `${hudCardClass} hover:border-cyan-400`
+            }`}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              aria-hidden="true"
+              className="h-3 w-3 shrink-0"
+            >
+              <circle cx="8" cy="8" r="6" />
+              <polygon points="10.8,5.2 9.1,9.1 5.2,10.8 6.9,6.9" fill="currentColor" stroke="none" />
+            </svg>
+            <span>
+              {tourActive
+                ? `${lang === 'VI' ? 'Tham Quan' : 'Tour'} ${tourStopIndex + 1}/${CHRONICLE_TOUR_STOPS.length}`
+                : lang === 'VI'
+                  ? 'Tham Quan'
+                  : 'Tour'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="audio-foley-btn"
+            aria-pressed={soundEnabled}
+            onClick={handleToggleSound}
+            title={
+              lang === 'VI'
+                ? 'Bật / tắt âm thanh Web Audio hầm dữ liệu Chronicle (mặc định tắt)'
+                : 'Toggle procedural Web Audio vault foley (muted by default)'
+            }
+            className={`inline-flex items-center gap-1 whitespace-nowrap border px-1.5 py-1 font-semibold uppercase ${
+              soundEnabled
+                ? 'border-[#e0b25c] bg-[#c89e52] text-[#14100d]'
+                : `${hudCardClass} hover:border-[#c89e52]`
+            }`}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="h-3 w-3 shrink-0"
+            >
+              <path d="M2.5 6v4h2.8L9 13V3L5.3 6H2.5z" />
+              {soundEnabled ? (
+                <>
+                  <path d="M11.3 5.7a3.3 3.3 0 0 1 0 4.6" />
+                  <path d="M13.2 4a5.6 5.6 0 0 1 0 8" />
+                </>
+              ) : (
+                <path d="M11.5 6l3 4m0-4l-3 4" />
+              )}
+            </svg>
+            <span>
+              {lang === 'VI'
+                ? soundEnabled
+                  ? 'Âm Thanh: BẬT'
+                  : 'Âm Thanh: TẮT'
+                : soundEnabled
+                  ? 'Sound: ON'
+                  : 'Sound: OFF'}
+            </span>
+          </button>
+
           <button
             type="button"
             data-testid="cutaway-toggle-btn"
-            onClick={onToggleCutaway}
+            onClick={() => {
+              cancelGuidedTour();
+              onToggleCutaway();
+            }}
             className={`hidden border px-1.5 py-1 font-semibold uppercase sm:inline-flex ${
               cutawayActive
                 ? 'border-[#e0b25c] bg-[#c89e52] text-[#14100d]'
@@ -470,7 +708,10 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
               type="button"
               aria-label="Zoom In"
               title="Zoom In (Ctrl+Scroll)"
-              onClick={() => vaultSceneRef.current?.zoomBy(0.86)}
+              onClick={() => {
+                cancelGuidedTour();
+                vaultSceneRef.current?.zoomBy(0.86);
+              }}
               className="px-1.5 py-1 font-bold hover:text-[#c89e52]"
             >
               +
@@ -479,7 +720,10 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
               type="button"
               aria-label="Zoom Out"
               title="Zoom Out (Ctrl+Scroll)"
-              onClick={() => vaultSceneRef.current?.zoomBy(1.16)}
+              onClick={() => {
+                cancelGuidedTour();
+                vaultSceneRef.current?.zoomBy(1.16);
+              }}
               className="border-l border-current/20 px-1.5 py-1 font-bold hover:text-[#c89e52]"
             >
               -
@@ -526,8 +770,60 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
 
       </div>
 
-      {/* Docked Bottom HUD Stack: Durable Execution Living Replay Bar + 6-Stage Saga Selector Strip */}
+      {/* Docked Bottom HUD Stack: Active Guided Tour Strip + Durable Execution Living Replay Bar + 6-Stage Saga Selector */}
       <div className="pointer-events-auto mt-1.5 space-y-1.5 font-mono text-[10px] sm:absolute sm:bottom-2.5 sm:left-3 sm:right-3 sm:mt-0">
+        {tourActive && (
+          <div
+            data-testid="guided-tour-bar"
+            className={`flex flex-wrap items-center justify-between gap-1.5 border px-2 py-1 ${hudCardClass}`}
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-cyan-400" />
+              <span className="shrink-0 font-bold uppercase tracking-wide text-cyan-400">
+                {lang === 'VI'
+                  ? CHRONICLE_TOUR_STOPS[tourStopIndex].labelVi
+                  : CHRONICLE_TOUR_STOPS[tourStopIndex].labelEn}
+              </span>
+              <span className={`hidden truncate xl:inline ${hudMutedClass}`}>
+                ·{' '}
+                {lang === 'VI'
+                  ? CHRONICLE_TOUR_STOPS[tourStopIndex].captionVi
+                  : CHRONICLE_TOUR_STOPS[tourStopIndex].captionEn}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1">
+              {CHRONICLE_TOUR_STOPS.map((stop) => {
+                const isCurrent = stop.index === tourStopIndex;
+                return (
+                  <button
+                    key={stop.id}
+                    type="button"
+                    data-testid={`tour-stop-${stop.id}`}
+                    aria-pressed={isCurrent}
+                    onClick={() => handleJumpToTourStop(stop.index)}
+                    className={`border px-1.5 py-0.5 whitespace-nowrap ${
+                      isCurrent
+                        ? 'border-cyan-300 bg-cyan-400 font-bold text-[#051b24]'
+                        : `${hudCardClass} hover:border-cyan-400`
+                    }`}
+                  >
+                    {lang === 'VI' ? stop.shortVi : stop.shortEn}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                data-testid="guided-tour-stop-btn"
+                onClick={cancelGuidedTour}
+                className={`border px-1.5 py-0.5 font-semibold uppercase ${hudCardClass} hover:border-rose-400 hover:text-rose-300`}
+              >
+                {lang === 'VI' ? 'Thoát' : 'Exit'}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Wave 18 Interactive Multi-Step Activity Director Bar */}
         <div
           data-testid="living-replay-bar"
@@ -619,6 +915,7 @@ export const ChronicleVaultStage3D: React.FC<ChronicleVaultStage3DProps> = (prop
                 onClick={() => {
                   onSelectStage(isSelected ? null : idx);
                   if (idx === 2 && !isSelected) {
+                    cancelGuidedTour();
                     onCameraPresetChange('crash');
                   }
                 }}

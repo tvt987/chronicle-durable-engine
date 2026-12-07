@@ -40,6 +40,30 @@ export interface RenderTierProfile {
 const SOFTWARE_GPU_PATTERN =
   /swiftshader|llvmpipe|softpipe|mesa\s+offscreen|microsoft\s+basic\s+render|virtualbox|vmware|swrast/i;
 
+const INTEGRATED_GPU_PATTERN =
+  /intel|uhd|iris|radeon\s+graphics|radeon\(tm\)\s+vega|vega\s+\d|mali|adreno|powervr/i;
+
+export function isIntegratedGpuRenderer(rendererString: string): boolean {
+  return INTEGRATED_GPU_PATTERN.test(rendererString || '');
+}
+
+/**
+ * Wave 19G: Lazy postprocessing/bloom bypass guard.
+ * Strictly disabled on SwiftShader (`balanced-swiftshader`) and integrated GPUs to maintain 60 FPS.
+ */
+export function shouldEnablePostProcessing(profile: RenderTierProfile): boolean {
+  if (profile.tier !== 'high-gpu') return false;
+  return !isIntegratedGpuRenderer(profile.rendererString);
+}
+
+/**
+ * Wave 19G: Hard shadow map cap (<= 1024 on discrete GPU, 512 on SwiftShader / integrated).
+ */
+export function getRecommendedShadowMapSize(profile: RenderTierProfile): 512 | 1024 {
+  if (profile.tier !== 'high-gpu') return 512;
+  return isIntegratedGpuRenderer(profile.rendererString) ? 512 : 1024;
+}
+
 export function detectRenderTier(
   gl: WebGLRenderingContext | WebGL2RenderingContext | null,
 ): RenderTierProfile {
@@ -87,7 +111,7 @@ export function detectRenderTier(
     rendererString,
     vendorString,
     maxDpr: 2.0,
-    shadowMapSize: 2048,
+    shadowMapSize: isIntegratedGpuRenderer(rendererString) ? 512 : 1024,
     minFrameIntervalMs: 0,
     shadowAutoUpdate: true,
   };
@@ -434,7 +458,7 @@ export class StudioStageRuntime {
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.shadowMap.type =
-      this.activeTier === 'high-gpu' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      this.activeTier === 'high-gpu' ? THREE.PCFSoftShadowMap : THREE.BasicShadowMap;
     this.renderer.shadowMap.autoUpdate = this.activeTier === 'high-gpu';
     this.renderer.shadowMap.needsUpdate = true;
 
@@ -560,9 +584,7 @@ export class StudioStageRuntime {
   }
 
   private isIntegratedHardwareGpu(): boolean {
-    return /intel|uhd|iris|radeon\s+graphics|radeon\(tm\)\s+vega|vega\s+\d|mali|adreno|powervr/i.test(
-      this.tierProfile.rendererString || '',
-    );
+    return isIntegratedGpuRenderer(this.tierProfile.rendererString || '');
   }
 
   private readonly handleModalPause = (ev: Event): void => {

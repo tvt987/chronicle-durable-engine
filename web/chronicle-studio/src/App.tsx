@@ -1,4 +1,14 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  Suspense,
+  lazy,
+  startTransition,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AlertTriangle,
   BookOpen,
@@ -116,20 +126,45 @@ export default function App() {
   const [timerError, setTimerError] = useState<string | null>(null);
   const [fencingResult, setFencingResult] = useState<FencingGuardResult | null>(null);
 
-  const hashAudit = useMemo(() => verifyHashChain(events), [events]);
+  const deferredEvents = useDeferredValue(events);
+  const deferredOutbox = useDeferredValue(outbox);
+  const deferredConcurrentReqs = useDeferredValue(concurrentReqs);
+  const deferredOriginDbMs = useDeferredValue(originDbMs);
+
+  const hashAudit = useMemo(() => verifyHashChain(deferredEvents), [deferredEvents]);
   const stampede = useMemo(
-    () => simulateHybridCacheStampede(concurrentReqs, originDbMs),
-    [concurrentReqs, originDbMs],
+    () => simulateHybridCacheStampede(deferredConcurrentReqs, deferredOriginDbMs),
+    [deferredConcurrentReqs, deferredOriginDbMs],
   );
+
+  const handleLightingPresetChange = useCallback((preset: LightingPreset) => {
+    startTransition(() => {
+      setLightingPreset(preset);
+    });
+  }, []);
+
+  const handleCameraPresetChange = useCallback((preset: CameraPreset) => {
+    startTransition(() => {
+      setCameraPreset(preset);
+    });
+  }, []);
+
+  const handleSectionChange = useCallback((section: WorkbenchSection) => {
+    startTransition(() => {
+      setActiveSection(section);
+    });
+  }, []);
 
   const syncStateSnapshots = useCallback(async () => {
     const rt = runtimeRef.current;
     const accs = rt.getAccounts();
     const evts = rt.getAllEvents();
     const ob = rt.getOutbox();
-    setAccounts(accs);
-    setEvents(evts);
-    setOutbox(ob);
+    startTransition(() => {
+      setAccounts(accs);
+      setEvents(evts);
+      setOutbox(ob);
+    });
     if (pgBridgeRef.current) {
       await pgBridgeRef.current.syncState(
         accs,
@@ -198,8 +233,9 @@ export default function App() {
     setFencingResult(bootFencing);
 
     const deferId = setTimeout(() => {
-      setMountWorkbench(true);
-      setDocsMounted(true);
+      startTransition(() => {
+        setMountWorkbench(true);
+      });
     }, 200);
     return () => clearTimeout(deferId);
   }, []);
@@ -488,8 +524,10 @@ export default function App() {
   };
 
   const jumpToWorkbench = (section: WorkbenchSection) => {
-    setMountWorkbench(true);
-    setActiveSection(section);
+    startTransition(() => {
+      setMountWorkbench(true);
+      setActiveSection(section);
+    });
     if (section === "TIMERS_FENCING" && workflowStatus !== "COMPENSATED") {
       void handleRunScenario("POISON_STEP5");
     }
@@ -527,17 +565,23 @@ export default function App() {
       if (e.key >= "1" && e.key <= "6") {
         const nextSec = SECTION_ORDER[Number(e.key) - 1];
         if (nextSec) {
-          setMountWorkbench(true);
-          setActiveSection(nextSec);
+          startTransition(() => {
+            setMountWorkbench(true);
+            setActiveSection(nextSec);
+          });
         }
       } else if (e.code === "Space" || e.key === " ") {
         e.preventDefault();
         setStagePaused((p) => !p);
       } else if (e.key === "r" || e.key === "R") {
-        setCameraPreset("hero");
+        startTransition(() => {
+          setCameraPreset("hero");
+        });
         setCameraResetTick((c) => c + 1);
       } else if (e.key === "l" || e.key === "L") {
-        setLang((prev) => (prev === "EN" ? "VI" : "EN"));
+        startTransition(() => {
+          setLang((prev) => (prev === "EN" ? "VI" : "EN"));
+        });
       } else if (e.key === "?") {
         setShowShortcuts((s) => !s);
       } else if (e.key === "Escape") {
@@ -656,7 +700,7 @@ export default function App() {
             <button
               type="button"
               data-testid="lang-toggle-btn"
-              onClick={() => setLang(lang === "EN" ? "VI" : "EN")}
+              onClick={() => startTransition(() => setLang(lang === "EN" ? "VI" : "EN"))}
               className="border border-[#c8a05a]/45 px-2 py-1 font-bold hover:border-[#c89e52]"
             >
               {lang === "EN" ? "VI" : "EN"}
@@ -695,9 +739,9 @@ export default function App() {
                 lastFencingRejected={fencingResult?.httpStatus === 409}
                 activeTimerSlot={activeTimerSlot}
                 lightingPreset={lightingPreset}
-                onLightingPresetChange={setLightingPreset}
+                onLightingPresetChange={handleLightingPresetChange}
                 cameraPreset={cameraPreset}
-                onCameraPresetChange={setCameraPreset}
+                onCameraPresetChange={handleCameraPresetChange}
                 cutawayActive={cutawayActive}
                 onToggleCutaway={() =>
                   setCutawayActive((prev) => {
@@ -901,9 +945,9 @@ export default function App() {
               lang={lang}
               lightingPreset={lightingPreset}
               activeSection={activeSection}
-              onSectionChange={setActiveSection}
-              events={events}
-              outbox={outbox}
+              onSectionChange={handleSectionChange}
+              events={deferredEvents}
+              outbox={deferredOutbox}
               accounts={accounts}
               hashChainValid={hashAudit.valid}
               brokenAtSeqId={hashAudit.brokenAtSeqId}
